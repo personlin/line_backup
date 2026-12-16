@@ -13,3 +13,9 @@ iPhone-*/
 
 瀏覽 * 的 LINE 備份.command
 /view-line-backup-*.command
+
+/build/
+/dist/
+*.dmg
+*.sparsebundle/
+*.sparseimage

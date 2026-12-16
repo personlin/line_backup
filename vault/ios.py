@@ -1,5 +1,7 @@
 """Read a completed local iOS backup. Never modify the source or its encryption settings."""
 
+from . import space
+
 import asyncio
 import hashlib
 import importlib.util
@@ -251,13 +253,14 @@ def copy_entry(src, out, rel, meta, key, warnings):
     return copy_file(src, out, meta, key)
 
 
-def extract(source, dest, db, password, progress, warnings):
+def extract(source, dest, db, password, progress, warnings, *, backing=None):
     manifest, date = source_info(source)
     original_stat = (source / "Manifest.db").stat()
     temp = dest / "scratch" / "Manifest.db"
     bag = None
     path = source / "Manifest.db"
     if manifest.get("IsEncrypted"):
+        space.check(dest, path.stat().st_size + space.RESERVE, backing=backing)
         progress("正在解鎖加密備份")
         bag = Keybag(manifest, password)
         copy_file(path, temp, {}, bag.manifest_key)
@@ -270,6 +273,19 @@ def extract(source, dest, db, password, progress, warnings):
         count = index.execute("SELECT count(*)" + where, DOMAINS).fetchone()[0]
         if not count:
             raise Problem("此份 iPhone 備份中找不到 LINE 資料。請確認裝置及備份日期。")
+        progress("正在估算 LINE 檔案、索引與暫存空間")
+        total = databases = 0
+        for fid, rel, blob in index.execute("SELECT fileID,relativePath,file" + where, DOMAINS):
+            size = metadata(blob).get("Size")
+            if not isinstance(size, int) or size < 0:
+                src = object_path(source, fid)
+                size = src.stat().st_size if regular(src) else 0
+            total += size
+            if rel.lower().endswith((".sqlite", "-wal", "-journal")):
+                databases += size
+        needed = space.budget(total, databases, count)
+        free = space.check(dest, needed, backing=backing)
+        summary = f"預估需 {needed/space.GIB:.2f} GiB，可用 {free/space.GIB:.2f} GiB"
         # On exFAT each tiny file can consume 128 KiB. Store the original bytes
         # contiguously with per-file offsets and hashes, keeping SQLite files loose.
         pack = None
@@ -279,7 +295,7 @@ def extract(source, dest, db, password, progress, warnings):
         rows = index.execute("SELECT fileID,domain,relativePath,file" + where + " ORDER BY fileID", DOMAINS)
         for n, (fid, domain, rel, blob) in enumerate(rows, 1):
             if n == 1 or n % 100 == 0 or n == count:
-                progress(f"正在複製 LINE 檔案  {n:,} / {count:,}")
+                progress(f"正在複製 LINE 檔案  {n:,} / {count:,} · {summary}")
             src = object_path(source, fid)
             if not regular(src):
                 src = source / fid
@@ -322,6 +338,7 @@ def binary(name):
 
 
 def usb_backup(destination, progress):
+    space.check(destination.parent, check_format=True)
     device, backup = binary("idevice_id"), binary("idevicebackup2")
     if not device or not backup:
         return asyncio.run(python_usb(destination, progress))

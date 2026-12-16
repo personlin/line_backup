@@ -6,17 +6,20 @@ import json
 import os
 import re
 import secrets
-import shutil
 import sqlite3
 import subprocess
 import threading
+import sys
+import time
 import webbrowser
 from contextlib import closing
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import quote
 
-from vault.archive import create, finish, verify, unique, report, EXT, MISC
+from vault import space
+from vault.secure import Image
+from vault.archive import parse_status, create, finish, open_archive, unique, report, EXT, MISC
 from vault.ios import Problem, readonly, object_path, pack_path, source_info, usb_backup, regular
 
 UI = Path(__file__).resolve().parent / "ui"
@@ -32,8 +35,12 @@ def folder(value):
     return path
 
 
-def choose(finder=False):
+def choose(finder=False, archive=False, image=False):
     script = 'POSIX path of (choose folder with prompt "選擇資料夾")'
+    if archive:
+        script = 'POSIX path of (choose folder with prompt "選擇含有 report.json 的 LINE 封存資料夾")'
+    if image:
+        script = 'POSIX path of (choose file with prompt "選擇 .sparsebundle 加密封存")'
     if finder:
         script = """set homeDir to POSIX path of (path to home folder)
 try
@@ -120,48 +127,122 @@ class Session:
         self.lock = threading.Lock()
         self.state = {"busy": False}
         self.root = None
+        self.image = None
+        self.worker = None
+        self.last_use = time.monotonic()
+
+    def close_archive(self):
+        self.root = None
+        if self.image:
+            self.image.close()
+            self.image = None
+
+    def expire(self):
+        with self.lock:
+            if self.state["busy"]:
+                return
+            if self.root and time.monotonic() - self.last_use >= 900:
+                self.state = {"busy": False, "expired": True}
+                try:
+                    self.close_archive()
+                except (OSError, Problem, subprocess.TimeoutExpired):
+                    self.state["error"] = "磁碟尚未退出，請關閉佔用檔案後按「結束」。"
 
     def run(self, action, params):
         def update(msg):
             self.state["progress"] = msg
 
+        inhibitor = None
         try:
-            if action == "open":
+            if Path("/usr/bin/caffeinate").exists():
+                try:
+                    inhibitor = subprocess.Popen(["/usr/bin/caffeinate", "-i", "-w", str(os.getpid())])
+                except OSError:
+                    pass
+            if action != "verify":
+                self.close_archive()
+            self.state.pop("cached_at", None)
+            password = params.get("archive_password", "")
+            if action in ("open", "resume"):
                 root = folder(params["source"])
-                info = verify(root, update)
+                if root.suffix.lower() == ".sparsebundle":
+                    update("正在解鎖加密封存")
+                    self.image = Image(root)
+                    self.image.attach(password, writable=action == "resume")
+                    if action == "resume":
+                        space.check(root.parent)
+                    root = self.image.locate(partial=action == "resume")
+            if action in ("open", "verify"):
+                if action == "verify":
+                    root = self.root
+                info, cached_at = open_archive(root, update, force=action == "verify",
+                                               image=self.image.path if self.image else None)
+                if cached_at:
+                    self.state["cached_at"] = cached_at
             elif action == "resume":
-                root = finish(folder(params["source"]), update)
+                root = finish(root, update, image=self.image.path if self.image else None)
                 info = report(root)
-            elif action == "verify":
-                root = self.root
-                info = verify(root, update)
             else:
                 dest = folder(params["dest"])
+                if params.get("encrypt") and len(password) < 10:
+                    raise Problem("新封存密碼至少需要 10 個字元。")
                 if action == "usb":
+                    used = float(params.get("used_gib") or 0)
+                    if used > 0:
+                        space.check(dest, int(used * space.GIB) + space.RESERVE)
                     update("正在連接 iPhone")
                     source = usb_backup(dest / unique("iPhone"), update)
                     self.state["source"] = str(source)
                 else:
                     source = folder(params["source"])
-                root = create(source, dest, params.get("password", ""), update)
+                if source == dest or source in dest.parents:
+                    raise Problem("請選擇來源備份以外的儲存位置。")
+                if params.get("encrypt"):
+                    update("正在建立 AES-256 加密磁碟映像")
+                    self.image = Image(dest / (unique("LINE") + ".sparsebundle"))
+                    self.image.create(password)
+                    dest = self.image.attach(password, writable=True)
+                root = create(source, dest, params.get("password", ""), update,
+                              image=self.image.path if self.image else None)
                 info = report(root)
             self.root = root
-            self.state.update(root=str(root), info=info, progress="驗證完成")
+            status, issues = parse_status(info)
+            progress = "快速開啟" if self.state.get("cached_at") else "檔案驗證完成"
+            self.state.update(root=str(self.image.path if self.image else root), info=info,
+                              progress=progress, encrypted=bool(self.image), parsing=status, issues=issues)
         except Exception as e:
-            self.root = None
-            self.state["error"] = str(e) or type(e).__name__
+            message = str(e) or type(e).__name__
+            if isinstance(e, OSError) and e.errno == 28:
+                message = "DISK-001　磁碟已滿。請保留整機備份，釋放空間後再試。"
+            if self.image and self.image.mount:
+                message = message.replace(str(self.image.mount), "加密磁碟")
+                if any(self.image.mount.glob("LINE-*.partial")):
+                    message += f" 請從「接續加密暫存」選擇 {self.image.path}"
+            self.state["error"] = message
+            try:
+                self.close_archive()
+            except (OSError, Problem, subprocess.TimeoutExpired):
+                self.state["error"] += " 磁碟仍在使用中，請關閉佔用檔案後按「結束」。"
         finally:
+            if inhibitor:
+                inhibitor.terminate()
+                inhibitor.wait()
             params.clear()
+            self.last_use = time.monotonic()
             self.state["busy"] = False
 
     def api(self, action, params):
         if action == "state":
             return self.state.copy()
+        if action == "activity":
+            self.expire()
+            self.last_use = time.monotonic()
+            return {"expired": bool(self.state.get("expired")), "closed": not self.root and not self.state["busy"]}
         if action == "choose":
-            return {"path": choose(params.get("finder"))}
+            return {"path": choose(params.get("finder"), params.get("archive"), params.get("image"))}
         if action == "inspect":
             path = folder(params["path"])
-            info = {"free": shutil.disk_usage(path).free}
+            info = space.describe(path) if not params.get("source") else {}
             if params.get("source"):
                 manifest, info["date"] = source_info(path)
                 info["encrypted"] = bool(manifest.get("IsEncrypted"))
@@ -171,15 +252,17 @@ class Session:
                 if self.state["busy"]:
                     raise Problem("工作進行中，請稍候。")
                 if action in ("close", "quit"):
-                    self.root = None
+                    self.close_archive()
                     self.state = {"busy": False}
                 else:
                     if action == "verify" and not self.root:
                         raise Problem("尚未開啟封存。")
                     self.state = {"busy": True, "progress": "準備中"}
-                    threading.Thread(target=self.run, args=(action, params), daemon=False).start()
+                    self.worker = threading.Thread(target=self.run, args=(action, params), daemon=False)
+                    self.worker.start()
                 return {}
         if action in ("rooms", "messages", "media") and self.root and not self.state["busy"]:
+            self.last_use = time.monotonic()
             return query(self.root, action, params)
         raise Problem("請先開啟已驗證的封存。")
 
@@ -316,8 +399,20 @@ class Handler(BaseHTTPRequestHandler):
             remaining -= len(chunk)
 
 
+class LocalServer(ThreadingHTTPServer):
+    def service_actions(self):
+        self.session.expire()
+
+    def server_close(self):
+        super().server_close()
+        if hasattr(self, "session"):
+            if self.session.worker:
+                self.session.worker.join()
+            self.session.close_archive()
+
+
 def server():
-    http = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    http = LocalServer(("127.0.0.1", 0), Handler)
     http.host = "127.0.0.1:" + str(http.server_port)
     http.session = Session()
     return http
@@ -332,7 +427,18 @@ def main():
     parser.add_argument("path", nargs="?")
     parser.add_argument("--dest")
     parser.add_argument("--no-browser", action="store_true")
+    parser.add_argument("--self-test", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args()
+    if args.self_test:
+        from cryptography.hazmat.primitives.ciphers import Cipher
+        from pymobiledevice3.services.mobilebackup2 import Mobilebackup2Service
+        from pymobiledevice3.lockdown import create_using_usbmux
+        from pymobiledevice3.usbmux import list_devices
+        if not all((UI / name).stat().st_size for name in ("app.js", "style.css", "index.html")):
+            raise RuntimeError("Missing interface resources")
+        if not all((Cipher, Mobilebackup2Service, create_using_usbmux, list_devices)):
+            raise RuntimeError("Missing backup modules")
+        return
     if args.action == "resume":
         print("LINE 封存", finish(folder(args.path)))
         return
@@ -344,15 +450,31 @@ def main():
         print("LINE 封存", create(src, dest, password))
         return
     if args.action == "verify":
-        print(json.dumps(verify(folder(args.path), print), ensure_ascii=False, indent=2))
+        info, _ = open_archive(folder(args.path), print, force=True)
+        print(json.dumps(info, ensure_ascii=False, indent=2))
         return
+    if args.action == "view" and not args.path:
+        try:
+            args.path = choose(archive=True)
+            if not args.path:
+                return
+        except Problem as exc:
+            print(exc)
     with server() as http:
-        if args.action == "view":
+        if args.action == "view" and args.path and Path(args.path).suffix.lower() == ".sparsebundle":
+            http.session.state["image_path"] = args.path
+        elif args.action == "view" and args.path:
             http.session.api("open", dict(source=args.path))
         url = f"http://{http.host}/{http.session.token}/"
-        print("請保持此視窗開啟。結束請按 Control + C。\n" + url, flush=True)
+        if args.action == "view":
+            url += "#open"
+        if sys.stdout is not None:
+            print("請保持此視窗開啟。結束請按 Control + C。\n" + url, flush=True)
         if not args.no_browser:
-            webbrowser.open(url)
+            if getattr(sys, "frozen", False):
+                subprocess.run(["/usr/bin/open", url], check=True)
+            else:
+                webbrowser.open(url)
         http.serve_forever()
 
 

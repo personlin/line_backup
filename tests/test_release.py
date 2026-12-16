@@ -1,0 +1,129 @@
+import json
+import os
+import secrets
+import sqlite3
+import sys
+import tempfile
+import time
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+import app
+from tests.test_archive import fixture, QUIET, PASSWORD
+from vault import cache, space
+from vault.archive import create, finish, parse_status, stage, verify
+from vault.ios import Problem
+from vault.secure import Image
+
+
+class ReleaseTests(unittest.TestCase):
+    def setUp(self):
+        self.parent = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        self.enterContext(patch.object(cache, "CACHE", self.parent / "cache"))
+        self.src = self.parent / "source"
+
+    def test_schema_change_preserves_original_and_flags_unreadable(self):
+        class ChangedSchema(sqlite3.Connection):
+            def executescript(self, sql):
+                return super().executescript(sql.replace("ZTEXT TEXT", "ZNEWBODY TEXT"))
+
+        connect = sqlite3.connect
+        with patch("sqlite3.connect", lambda *a, **kw: connect(*a, factory=ChangedSchema, **kw)):
+            fixture(self.src)
+        root = create(self.src, self.parent, progress=QUIET)
+        info = verify(root, QUIET)
+        self.assertEqual(info["stats"]["messages"], 6)
+        self.assertEqual(info["parsing"]["readable"], 0)
+        self.assertEqual(parse_status(info)[0], "incomplete")
+        self.assertTrue(any("ZTEXT" in s for s in info["parsing"]["issues"]))
+        self.assertTrue((root / "objects").is_dir())
+        self.assertEqual(parse_status({"warnings": []})[0], "legacy")
+        self.assertEqual(parse_status({"warnings": ["缺少 ZTEXT"]})[0], "incomplete")
+
+    def test_disk_checks(self):
+        fixture(self.src)
+        with patch("vault.space.describe", return_value={"filesystem": "msdos"}), self.assertRaisesRegex(Problem, "FAT32"):
+            create(self.src, self.parent, progress=QUIET)
+        with patch("vault.space.shutil.disk_usage") as usage:
+            usage.return_value.free = space.RESERVE + 1
+            with self.assertRaisesRegex(Problem, "DISK-001"):
+                create(self.src, self.parent, progress=QUIET)
+        self.assertEqual(list(self.parent.glob("LINE-*")), [])
+
+    def test_failed_catalog_copy_can_resume(self):
+        fixture(self.src)
+        for threshold in (1, 10000):
+            with patch("vault.ios.PACK_THRESHOLD", threshold), patch(
+                "vault.archive.shutil.copyfileobj", side_effect=OSError(28, "No space left on device")
+            ), self.assertRaisesRegex(Problem, "接續"):
+                create(self.src, self.parent, progress=QUIET)
+            partial, = self.parent.glob("*.partial")
+            self.assertFalse((partial / "catalog.sqlite").exists())
+            # Simulate a hard exit during a subsequent index build.
+            (partial / "catalog.sqlite").write_bytes(b"unfinished")
+            (partial / "scratch" / "read.sqlite").write_bytes(b"unfinished")
+            root = finish(partial, QUIET)
+            self.assertEqual(verify(root, QUIET)["parsing"]["readable"], 2)
+
+    def test_concurrent_resume_refused(self):
+        fixture(self.src)
+        root = stage(self.src, self.parent, progress=QUIET)
+        import fcntl
+        with (root / "scratch" / "files.sqlite").open("rb") as locked:
+            fcntl.flock(locked, fcntl.LOCK_EX)
+            with self.assertRaisesRegex(Problem, "另一個"):
+                finish(root, QUIET)
+        finish(root, QUIET)
+
+    def test_encryption_never_falls_back_to_plaintext(self):
+        fixture(self.src)
+        session = app.Session()
+        key = secrets.token_urlsafe()
+        with patch.object(Image, "create", side_effect=Problem("failed")):
+            session.run("import", dict(source=str(self.src), dest=str(self.parent),
+                                      encrypt=True, archive_password=key))
+        self.assertIn("error", session.state)
+        self.assertNotIn(key, json.dumps(session.state))
+        self.assertFalse(list(self.parent.glob("LINE-*")))
+
+    def test_timeout_drops_state(self):
+        session = app.Session()
+        session.root = self.parent
+        session.state.update(info={"secret": 1})
+        session.last_use = time.monotonic() - 901
+        session.expire()
+        self.assertEqual(session.state, {"busy": False, "expired": True})
+        self.assertIsNone(session.root)
+
+    @unittest.skipUnless(sys.platform == "darwin" and os.getenv("TEST_HDIUTIL") == "1",
+                         "requires macOS disk image mounting")
+    def test_real_encrypted_image(self):
+        fixture(self.src, encrypted=True)
+        session = app.Session()
+        self.addCleanup(session.close_archive)
+        key = secrets.token_urlsafe() + "密碼"
+        session.run("import", dict(source=str(self.src), dest=str(self.parent),
+                                  encrypt=True, password=PASSWORD, archive_password=key))
+        self.assertNotIn("error", session.state)
+        self.assertTrue(session.state["encrypted"])
+        self.assertNotIn(key, json.dumps(session.state, ensure_ascii=False))
+        bundle = Path(session.state["root"])
+        self.assertEqual(bundle.suffix, ".sparsebundle")
+        self.assertTrue(session.image.mount.is_mount())
+        self.assertEqual(session.state["parsing"], "checked")
+        session.api("close", {})
+        self.assertFalse(list(self.parent.glob("LINE-*/catalog.sqlite")))
+        self.assertFalse(list(self.parent.glob("*.partial")))
+        session.run("open", dict(source=str(bundle), archive_password="not the password"))
+        self.assertIn("error", session.state)
+        self.assertIsNone(session.root)
+        session.api("close", {})
+        session.run("open", dict(source=str(bundle), archive_password=key))
+        self.assertNotIn("error", session.state)
+        self.assertEqual(len(session.api("messages", {})["items"]), 6)
+        self.assertTrue(os.statvfs(session.root).f_flag & os.ST_RDONLY)
+        self.assertIn("cached_at", session.state)
+        session.last_use -= 901
+        session.expire()
+        self.assertIsNone(session.image)

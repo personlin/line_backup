@@ -19,7 +19,8 @@ from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 from cryptography.hazmat.primitives.keywrap import aes_key_wrap
 
 import app
-from vault.archive import create, verify, stage, finish
+from vault import cache
+from vault.archive import create, verify, stage, finish, open_archive
 from vault.ios import Problem, hash_file, object_path, copy_entry
 
 PNG = base64.b64decode(
@@ -159,6 +160,7 @@ class ArchiveTests(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.parent = Path(tmp.name).resolve()
         self.src = self.parent / "source"
+        self.enterContext(patch.object(cache, "CACHE", self.parent / "cache"))
 
     def build(self, encrypted=False):
         fixture(self.src, encrypted)
@@ -167,6 +169,94 @@ class ArchiveTests(unittest.TestCase):
         self.assertEqual(originals, {p: hash_file(p) for p in self.src.rglob("*") if p.is_file()})
         shutil.rmtree(self.src)
         return root
+
+    def test_view_picker(self):
+        path = str(self.parent / "LINE 封存")
+        with (
+            patch.object(sys, "argv", ["app.py", "view"]),
+            patch("app.server") as server,
+            patch("app.choose", return_value="") as choose,
+            patch("app.webbrowser.open") as browser,
+            patch("builtins.print"),
+        ):
+            app.main()
+            choose.assert_called_once_with(archive=True)
+            server.assert_not_called()
+            choose.return_value = path
+            app.main()
+            http = server.return_value.__enter__.return_value
+            self.assertTrue(browser.call_args.args[0].endswith("/#open"))
+            http.session.api.assert_called_once_with("open", {"source": path})
+            sys.argv.append(path)
+            app.main()
+            self.assertEqual(choose.call_count, 2)
+            self.assertEqual(http.session.api.call_count, 2)
+
+    def test_fast_open_and_force(self):
+        root = self.build()
+        self.assertIsNotNone(open_archive(root, QUIET)[1])  # Import already verified it.
+        cache.receipt(root).unlink()
+        with patch("vault.archive.verify", wraps=verify) as full:
+            first = app.Session()
+            first.run("open", {"source": str(root)})
+            self.assertNotIn("cached_at", first.state)
+            second = app.Session()
+            second.run("open", {"source": str(root)})
+            self.assertTrue(second.state["cached_at"])
+            self.assertEqual(first.state["info"], second.state["info"])
+            self.assertEqual(full.call_count, 1)
+            with patch("app.threading.Thread") as worker:
+                second.api("verify", {})
+                worker.return_value.start.assert_called_once()
+                job = worker.call_args.kwargs
+                job["target"](*job["args"])
+            self.assertIn("info", second.state)
+            self.assertNotIn("cached_at", second.state)
+            self.assertEqual(full.call_count, 2)
+
+    def test_cache_fallbacks(self):
+        root = self.build()
+        cache.receipt(root).write_text("invalid")
+        self.assertIsNone(open_archive(root, QUIET)[1])
+        moved = root.rename(self.parent / "Moved archive")
+        self.assertIsNone(open_archive(moved, QUIET)[1])
+        (moved / "objects" / "._media.bin").write_bytes(b"Finder")
+        self.assertIsNotNone(open_archive(moved, QUIET)[1])
+        with patch.object(cache, "CACHE", moved / "report.json"):
+            self.assertIsNone(open_archive(moved, QUIET)[1])
+
+    def test_cached_archive_checks_report_catalog_and_objects(self):
+        root = self.build()
+        report = root / "report.json"
+        original = report.read_text()
+        report.write_text(original.replace('"messages": 6', '"messages": 7'))
+        with self.assertRaises(Problem):
+            open_archive(root, QUIET)
+        report.write_text(original)
+        for path in [next((root / "objects").glob("??/*")), root / "catalog.sqlite"]:
+            open_archive(root, QUIET, force=True)
+            data = path.read_bytes()
+            path.write_bytes(bytes([data[0] ^ 1]) + data[1:])
+            with self.assertRaises(Problem):
+                open_archive(root, QUIET)
+            self.assertFalse(cache.receipt(root).exists())
+            path.write_bytes(data)
+
+    @patch("vault.ios.PACK_THRESHOLD", 1)
+    def test_cached_pack_checks(self):
+        root = self.build()
+        pack = root / "objects" / "media.bin"
+        self.assertIsNotNone(open_archive(root, QUIET)[1])
+        other = pack.rename(self.parent / "other")
+        pack.symlink_to(other)
+        with self.assertRaises(Problem):
+            open_archive(root, QUIET)
+        pack.unlink()
+        other.rename(pack)
+        open_archive(root, QUIET)
+        pack.write_bytes(b"bad")
+        with self.assertRaises(Problem):
+            open_archive(root, QUIET)
 
     def test_plain_and_wal(self):
         root = self.build()

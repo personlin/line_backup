@@ -1,15 +1,17 @@
 """Standalone, portable archive. The viewer reads the derived catalog only."""
 
+import fcntl
 import hashlib
 import json
 import re
 import shutil
 import sqlite3
 import uuid
-from contextlib import closing, nullcontext
+from contextlib import closing, nullcontext, suppress
 from datetime import datetime
 from pathlib import Path
 
+from . import cache, space
 from .ios import CHAT_DATABASES, Problem, extract, hash_file, integrity, object_path, pack_path, readonly, regular
 
 SCHEMA = """
@@ -136,7 +138,7 @@ def string(value):
     return "" if value is None else str(value)
 
 
-def index_chat(src, db, file, unified, progress, warnings):
+def index_chat(src, db, file, unified, progress, parsing):
     acct = account(file["path"])
     square = Path(file["path"]).name.lower() == "linesquare.sqlite"
     label = ("社群" if square else "LINE") + (" · " + acct[-6:] if acct else "")
@@ -165,8 +167,10 @@ def index_chat(src, db, file, unified, progress, warnings):
     columns = {r[1].upper() for r in src.execute("PRAGMA table_info(ZMESSAGE)")}
     for field in ("ZCONTENTTYPE", "ZID", "ZTIMESTAMP", "ZTEXT", "ZSENDER"):
         if field not in columns:
-            warnings.append(f"{label} 缺少 {field}，部分訊息可能無法顯示或配對。")
+            parsing["issues"].append(f"{label} 缺少 {field}，部分訊息可能無法顯示或配對。")
     fields = "ZCHAT ZID ZTIMESTAMP ZSENDER ZSENDSTATUS ZMESSAGETYPE ZTEXT ZCONTENTTYPE ZLATITUDE ZLONGITUDE"
+    previous_readable = parsing["readable"]
+    previous_text = parsing["text_rows"]
     count = 0
     for chat, mid, ts, sender, status, typ, body, kind, lat, lng in rows(src, "ZMESSAGE", fields, ["ZCHAT"]):
         if chat not in rooms:
@@ -182,6 +186,15 @@ def index_chat(src, db, file, unified, progress, warnings):
             else (kind not in (18, 96, 111) and (str(status) == "1" or typ == "S"))
         )
         who = "我" if mine else name or (f"成員 {sender}" if sender else "未辨識")
+        if kind == 0:
+            parsing["text_rows"] += 1
+            if isinstance(body, str) and body.strip():
+                parsing["readable"] += 1
+            elif isinstance(body, bytes) and body:
+                parsing["binary"] += 1
+        timestamp = stamp(ts)
+        if not timestamp:
+            parsing["undated"] += 1
         body = string(body)
         if lat is not None and lng is not None and (lat or lng):
             body += f" 📍 {lat}, {lng}"
@@ -194,7 +207,7 @@ def index_chat(src, db, file, unified, progress, warnings):
                 rooms[chat],
                 string(mid),
                 acct,
-                stamp(ts),
+                timestamp,
                 who,
                 int(mine),
                 body,
@@ -205,6 +218,8 @@ def index_chat(src, db, file, unified, progress, warnings):
         count += 1
         if count % 25000 == 0:
             progress(f"正在整理 {label} 對話  {count:,} 則")
+    if parsing["text_rows"] > previous_text and parsing["readable"] == previous_readable:
+        parsing["issues"].append(f"{label} 的文字類訊息都沒有可辨識的文字。")
     if count != src.execute("SELECT count(*) FROM ZMESSAGE").fetchone()[0]:
         raise Problem("來源訊息筆數不符，請保留整機備份。")
     return count
@@ -267,7 +282,7 @@ def _link_files(root, db, progress, pack):
         db.execute("UPDATE files SET mime=?,thumb=?,message=? WHERE id=?", (mime, int(thumb), msg, f["id"]))
 
 
-def build_index(root, db, progress):
+def build_index(root, db, progress, parsing):
     databases = [
         r
         for r in db.execute("SELECT fid,domain,path,size FROM files WHERE lower(path) LIKE '%.sqlite'")
@@ -304,7 +319,7 @@ def build_index(root, db, progress):
                     {mid: name for mid, name in rows(src, "ZUNIFIEDGROUP", "ZID ZNAME") if mid and name}
                 )
             else:
-                count += index_chat(src, db, file, unified, progress, warnings)
+                count += index_chat(src, db, file, unified, progress, parsing)
         clear_snapshot(root)
     if not count or count != db.execute("SELECT count(*) FROM messages").fetchone()[0]:
         raise Problem("沒有讀取到可核對的訊息，請保留手機原始資料。")
@@ -342,6 +357,29 @@ def report(root):
     if info.get("version") not in (1, 2):
         raise Problem("不支援的封存版本。")
     return info
+
+
+def parse_status(info):
+    # Older archives had only free-form warnings and no readability counters.
+    quality = info.get("parsing")
+    if quality is None:
+        issues = [w for w in info.get("warnings", []) if "缺少 Z" in w]
+        return "incomplete" if issues else "legacy", issues
+    return ("incomplete" if quality["issues"] else "checked"), quality["issues"]
+
+
+def open_archive(root, progress, *, force=False, image=None):
+    progress("正在核對封存檔案資訊")
+    info = report(root)
+    signature = cache.fingerprint(root, info, image)
+    if not force:
+        verified_at = cache.lookup(image or root, signature)
+        if verified_at:
+            return info, verified_at
+    cache.invalidate(image or root)
+    verify(root, progress, info)
+    cache.remember(root, info, signature, image)
+    return info, None
 
 
 def verify(root, progress, info=None):
@@ -393,11 +431,12 @@ def unique(prefix):
     return prefix + datetime.now().strftime("-%Y%m%d-%H%M%S-") + uuid.uuid4().hex[:6]
 
 
-def stage(source, parent, password="", progress=print):
+def stage(source, parent, password="", progress=print, *, backing=None):
     """Keep a recoverable copy of the extracted objects while indexing large archives."""
     source, parent = source.resolve(), parent.resolve()
     if parent == source or source in parent.parents:
         raise Problem("請選擇來源備份以外的儲存位置。")
+    space.check(parent, backing=backing, check_format=True)
     root = (parent / unique("LINE")).with_suffix(".partial")
     root.mkdir(mode=0o700)
     try:
@@ -408,7 +447,7 @@ def stage(source, parent, password="", progress=print):
             db.execute("PRAGMA cache_size=-131072")
             db.executescript(SCHEMA)
             warnings = []
-            date = extract(source, root, db, password, progress, warnings)
+            date = extract(source, root, db, password, progress, warnings, backing=backing)
             db.commit()
         data = dict(source_date=date, warnings=warnings, sha256=hash_file(staging))
         (root / "scratch" / "extracted.json").write_text(json.dumps(data,ensure_ascii=False))
@@ -418,67 +457,98 @@ def stage(source, parent, password="", progress=print):
         raise
 
 
-def finish(root, progress=print):
+def finish(root, progress=print, *, image=None):
     scratch = root / "scratch"
     staging = scratch / "files.sqlite"
     if (not re.fullmatch(r"LINE-\d{8}-\d{6}-[0-9a-f]{6}\.partial", root.name)
             or root.is_symlink() or scratch.is_symlink() or (root / "objects").is_symlink()
             or not regular(staging) or not regular(scratch / "extracted.json")):
         raise Problem("找不到完整的匯入暫存，請保留原始備份。")
-    if root.with_suffix("").exists() or (root / "report.json").exists() or (root / "report.json").is_symlink():
-        raise Problem("已有同名封存或報告，無法重複建立。")
-    # exFAT creates ._ AppleDouble sidecars, and Finder can leave .DS_Store.
-    if any(p.name not in {"files.sqlite", "extracted.json", ".DS_Store"} and
-           not p.name.startswith("._") for p in scratch.iterdir()):
+    with staging.open("rb") as guard:
+        try:
+            fcntl.flock(guard, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError as exc:
+            raise Problem("另一個匯入工作正在建立索引，請稍候。") from exc
+        return _finish(root, scratch, staging, progress, image)
+
+
+def _finish(root, scratch, staging, progress, image):
+    if root.with_suffix("").exists():
+        raise Problem("已有同名封存，無法重複建立。")
+    marker = scratch / "indexing"
+    catalog, output = root / "catalog.sqlite", root / "report.json"
+    generated = [catalog, output, root / "catalog.sqlite-journal",
+                 *(scratch / ("read.sqlite" + ext) for ext in ("", "-wal", "-shm", "-journal"))]
+    retry = regular(marker) and marker.read_bytes() == b"index-v1"
+    if not retry and any(p.exists() or p.is_symlink() for p in generated):
         raise Problem("暫存有未結束的工作，請先確認之前的處理狀態。")
+    if any(p.is_symlink() or (p.exists() and not regular(p)) for p in generated + [marker]):
+        raise Problem("暫存路徑無效。")
+    allowed = {"files.sqlite", "extracted.json", ".DS_Store", "indexing"}
+    if any(p.name not in allowed and p not in generated and not p.name.startswith("._")
+           for p in scratch.iterdir()):
+        raise Problem("暫存有未知檔案，請先確認之前的處理狀態。")
     progress("正在讀取已複製的 LINE 檔案清單")
     data = json.loads((scratch / "extracted.json").read_text())
     if hash_file(staging) != data["sha256"]:
         raise Problem("暫存清單已變動，請重新匯入原始備份。")
-    catalog = root / "catalog.sqlite"
-    if catalog.exists() or catalog.is_symlink():
-        raise Problem("暫存內已有索引，請勿同時執行多個匯入工作。")
-    with staging.open("rb") as inp, catalog.open("xb") as out:
-        shutil.copyfileobj(inp, out, 2**20)
+    if retry:
+        for p in generated:
+            p.unlink(missing_ok=True)
+    else:
+        with marker.open("xb") as flag:
+            flag.write(b"index-v1")
+    space.check(root, staging.stat().st_size + space.RESERVE, backing=image)
     try:
+        with staging.open("rb") as inp, catalog.open("xb") as out:
+            shutil.copyfileobj(inp, out, 2**20)
         with closing(sqlite3.connect(catalog)) as db:
             db.row_factory = sqlite3.Row
             db.execute("PRAGMA trusted_schema=OFF")
             db.execute("PRAGMA temp_store=MEMORY")
             db.execute("PRAGMA cache_size=-262144")
             warnings = data["warnings"]
-            warnings.extend(build_index(root, db, progress))
+            parsing = dict(text_rows=0, readable=0, undated=0, binary=0, issues=[])
+            warnings.extend(build_index(root, db, progress, parsing))
+            if parsing["binary"]:
+                parsing["issues"].append("部分文字欄位為二進位資料，內容可能無法正確顯示。")
+            if parsing["undated"]:
+                parsing["issues"].append(f"有 {parsing['undated']:,} 則訊息的時間無法辨識。")
             db.commit()
             info = dict(
                 version=2 if (root / "objects" / "media.bin").is_file() else 1,
                 source_date=data["source_date"],
                 created=datetime.now().astimezone().isoformat(),
                 stats=statistics(db),
+                parsing=parsing,
                 warnings=warnings,
             )
         progress("正在計算索引摘要")
         info["catalog_sha256"] = hash_file(catalog)
+        signature = cache.fingerprint(root, info, image)
         verify(root, progress, info)
+        dest = root.with_suffix("")
+        output.write_text(json.dumps(info, ensure_ascii=False, indent=2))
+        root.rename(dest)
     except BaseException:
-        catalog.unlink(missing_ok=True)
-        clear_snapshot(root)
+        for p in generated:
+            p.unlink(missing_ok=True)
         raise
-    dest = root.with_suffix("")
-    (root / "report.json").write_text(json.dumps(info, ensure_ascii=False, indent=2))
-    staging.unlink()
-    (scratch / "extracted.json").unlink()
-    if not any(scratch.iterdir()):
-        scratch.rmdir()
-    root.rename(dest)
+    # The atomic rename is the commit point. Cleanup can no longer lose the checkpoint.
+    # Only remove known staging files. Leave unrelated metadata untouched.
+    scratch = dest / "scratch"
+    with suppress(OSError):
+        for name in ("files.sqlite", "extracted.json", "indexing"):
+            (scratch / name).unlink(missing_ok=True)
+        if not any(scratch.iterdir()):
+            scratch.rmdir()
+    cache.remember(dest, info, signature, image)
     return dest
 
 
-def create(source, parent, password="", progress=print):
-    root = stage(source, parent, password, progress)
+def create(source, parent, password="", progress=print, *, image=None):
+    root = stage(source, parent, password, progress, backing=image)
     try:
-        return finish(root, progress)
+        return finish(root, progress, image=image)
     except Exception as exc:
-        if (root / "objects" / "media.bin").is_file():
-            raise Problem(f"{exc} 已保留複製完成的暫存，可從建立索引接續：{root}") from exc
-        shutil.rmtree(root,ignore_errors=True)
-        raise
+        raise Problem(f"{exc} 已保留複製完成的暫存，可從建立索引接續：{root}") from exc

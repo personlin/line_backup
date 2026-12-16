@@ -45,8 +45,8 @@ const guides = {
   ],
   import: ["選擇包含 Manifest.db 和 Status.plist 的裝置備份資料夾。來源只供讀取。", "匯入並驗證"],
   open: [
-    "選擇已完成的 LINE 封存資料夾。若先前已複製完檔案，也可選擇 .partial 資料夾接續建立索引。",
-    "驗證並開啟",
+    "選擇含有 report.json 的 LINE 封存資料夾。首次開啟會完整驗證，之後若檔案資訊相同就能快速開啟。也可選擇 .partial 資料夾接續建立索引。",
+    "開啟封存",
   ],
 };
 function setMode(m) {
@@ -55,18 +55,49 @@ function setMode(m) {
     .querySelectorAll("[data-mode]")
     .forEach((b) => b.classList.toggle("active", b.dataset.mode === m));
   $("sourceRow").hidden = m === "usb";
+  $("openOptions").hidden = m !== "open";
+  $("usbSize").hidden = m !== "usb";
+  $("protect").hidden = m === "open";
   $("destRow").hidden = $("passRow").hidden = m === "open";
   $("srcLabel").textContent = m === "open" ? "LINE 封存資料夾" : "iPhone 備份資料夾";
   $("source").value = $("password").value = $("sourceInfo").textContent = "";
   [$("guide").textContent, $("start").textContent] = guides[m];
+  updateEncryption();
   error();
 }
+function imageMode() {
+  return mode === "open" && $("format").value !== "folder";
+}
+function updateEncryption() {
+  $("archiveKey").hidden = mode === "open" ? !imageMode() : !$("encrypt").checked;
+  $("repeatKey").hidden = mode === "open";
+  $("key").value = $("confirmKey").value = "";
+  if (mode === "open") {
+    $("srcLabel").textContent = imageMode() ? "加密封存映像檔" : "LINE 封存資料夾";
+    $("source").placeholder = imageMode() ? "選擇 .sparsebundle 映像檔" : "貼上路徑，或選擇資料夾";
+    $("guide").textContent = imageMode() ? "選擇未掛載的 .sparsebundle，輸入建立封存時的密碼。使用完畢請關閉封存以退出磁碟。" : guides.open[0];
+    $("start").textContent = $("format").value === "recover" ? "解鎖並接續建立索引" : imageMode() ? "解鎖並開啟" : guides.open[1];
+  } else {
+    $("source").placeholder = "貼上路徑，或選擇資料夾";
+  }
+}
+$("format").onchange = () => {
+  $("source").value = $("sourceInfo").textContent = "";
+  updateEncryption();
+};
+$("encrypt").onchange = updateEncryption;
 document.querySelectorAll("[data-mode]").forEach((b) => (b.onclick = () => setMode(b.dataset.mode)));
 async function inspect(id) {
   const path = $(id).value.trim();
   const target = $(id === "dest" ? "space" : "sourceInfo");
   target.textContent = "";
   if (mode === "open" && id === "source") {
+    if (imageMode()) return;
+    if (/\.sparsebundle\/?$/i.test(path)) {
+      $("format").value = "image";
+      updateEncryption();
+      return;
+    }
     const pending = path.replace(/\/+$/, "").endsWith(".partial");
     $("start").textContent = pending ? "接續建立索引並驗證" : guides.open[1];
     target.textContent = pending ? "僅適用已完成複製的暫存。成功後會將資料夾改為正式封存名稱。" : "";
@@ -76,7 +107,7 @@ async function inspect(id) {
   const data = await api("inspect", { path, source: id === "source" });
   target.textContent =
     id === "dest"
-      ? "可用空間 " + size(data.free)
+      ? data.filesystem + " · 可用空間 " + size(data.free) + " · 複製前會另估 LINE 檔案與索引大小"
       : "備份時間 " + data.date + " UTC · " + (data.encrypted ? "已加密" : "未加密");
   return data;
 }
@@ -88,7 +119,11 @@ document.querySelectorAll("[data-choose]").forEach(
       const id = b.dataset.choose;
       b.disabled = true;
       try {
-        const selection = await api("choose", { finder: id === "source" && mode === "import" });
+        const selection = await api("choose", {
+          finder: id === "source" && mode === "import",
+          archive: id === "source" && mode === "open",
+          image: id === "source" && imageMode(),
+        });
         if (selection.path) {
           $(id).value = selection.path;
           await inspect(id);
@@ -116,12 +151,12 @@ function show(tab) {
   window.scrollTo(0, 0);
 }
 document.querySelectorAll("[data-tab]").forEach((b) => (b.onclick = () => show(b.dataset.tab)));
-async function poll() {
+async function poll(delay = 80) {
   const state = await api("state");
   if (state.busy) {
     $("progress").textContent = state.progress;
     show("busy");
-    setTimeout(poll, 750);
+    setTimeout(() => poll(Math.min(delay * 2, 750)), delay);
     return;
   }
   if (state.info) {
@@ -135,7 +170,13 @@ async function poll() {
     $("source").value = state.source;
     $("sourceInfo").textContent = "整機備份已建立，可直接重試匯入。";
   }
-  if (state.error) error(state.error);
+  if (state.image_path) {
+    $("format").value = "image";
+    setMode("open");
+    $("source").value = state.image_path;
+  }
+  if (state.expired) setMode("open");
+  if (state.error || state.expired) error(state.error || "已閒置 15 分鐘，請重新開啟封存。");
 }
 async function start(action, args = {}) {
   error();
@@ -155,17 +196,25 @@ $("start").onclick = async () => {
     dest = $("dest").value.trim(),
     password = $("password").value;
   if ((mode !== "usb" && !source) || (mode !== "open" && !dest)) return error("請先選擇資料夾。");
+  const encrypt = mode !== "open" && $("encrypt").checked;
+  const archive_password = encrypt || imageMode() ? $("key").value : "";
+  const used_gib = mode === "usb" ? Number($("used").value) : 0;
+  if (mode === "usb" && !$("used").validity.valid) return error("請確認 iPhone 已使用空間。");
+  if (encrypt && Array.from(archive_password).length < 10) return error("封存密碼至少需要 10 個字元。");
+  if (encrypt && archive_password !== $("confirmKey").value) return error("兩次輸入的封存密碼不一致。");
+  if (imageMode() && !archive_password) return error("請輸入 LINE 封存密碼。");
+  if (imageMode() && !/\.sparsebundle\/?$/i.test(source)) return error("請選擇 .sparsebundle 加密封存。");
   if (mode === "import" && (await inspect("source")).encrypted && !password)
     return error("請輸入本機備份密碼。");
   if (mode !== "open") {
     const { free } = await inspect("dest");
-    if (free < 2 * 1024 ** 3 && !confirm("磁碟僅剩 " + size(free) + "，可能會耗盡空間。確定仍要繼續？"))
-      return;
+    if (used_gib && free < (used_gib + 0.5) * 1024 ** 3)
+      return error("整機備份預估需 " + size(used_gib * 1024 ** 3) + "，另需 LINE 封存空間。請選擇其他磁碟。");
   }
-  $("password").value = "";
-  const resume = mode === "open" && source.replace(/\/+$/, "").endsWith(".partial");
+  const resume = mode === "open" && ($("format").value === "recover" || source.replace(/\/+$/, "").endsWith(".partial"));
   if (resume && !confirm("要從這份暫存接續建立索引嗎？驗證完成後將移除暫存清單並改名為正式封存。")) return;
-  await start(resume ? "resume" : mode, { source, dest, password });
+  $("password").value = $("key").value = $("confirmKey").value = "";
+  await start(resume ? "resume" : mode, { source, dest, password, encrypt, archive_password, used_gib });
 };
 $("verify").onclick = () => start("verify");
 $("close").onclick = async () => {
@@ -176,9 +225,23 @@ $("quit").onclick = async () => {
   await api("quit");
   document.body.replaceChildren(el("p", "本機服務已結束，可以關閉此分頁。", "empty"));
 };
-function renderReport({ root, info }) {
+function renderReport({ root, info, cached_at, parsing, issues, encrypted }) {
   const s = info.stats;
+  const incomplete = parsing === "incomplete";
+  $("reportTitle").textContent = incomplete ? "訊息解析不完整" : cached_at ? "已快速開啟封存" : "封存檔案驗證通過";
+  $("quality").classList.toggle("caution", parsing !== "checked");
+  $("qualityTitle").textContent = incomplete ? "請保留手機與整機備份，暫勿重裝 LINE" :
+    parsing === "legacy" ? "舊版封存未記錄文字可讀性" : "已檢查訊息欄位與文字可讀性";
+  const p = info.parsing;
+  $("qualityText").textContent = [
+    !cached_at ? "檔案 SHA-256 驗證通過。" : "",
+    p ? "文字類訊息 " + fmt(p.text_rows) + " 則，其中 " + fmt(p.readable) + " 則含可讀文字。" : "建議用新版重新匯入並抽查重要對話。",
+    ...issues,
+    "請另行核對附件與手機上的對話。",
+  ].filter(Boolean).join(" ");
+  $("lockInfo").textContent = (encrypted ? "AES-256 加密封存 · 關閉時會退出磁碟。" : "資料夾封存 · 請妥善保管檔案。") + "閒置 15 分鐘後會關閉封存。";
   $("details").textContent =
+    (cached_at ? "上次完整驗證　" + date(cached_at) + "　｜　本次已核對檔案資訊，未重算 SHA-256。\n" : "") +
     "iPhone 備份時間　" +
     info.source_date +
     " UTC\n訊息期間　" +
@@ -191,7 +254,7 @@ function renderReport({ root, info }) {
   for (const [k, v] of [
     ["聊天室", fmt(s.rooms)],
     ["訊息", fmt(s.messages)],
-    ["已驗證檔案", fmt(s.files)],
+    [cached_at ? "封存檔案" : "已驗證檔案", fmt(s.files)],
     ["封存原始資料", size(s.bytes)],
   ]) {
     const box = el("div", k, "metric");
@@ -376,5 +439,14 @@ $("mediaQuery").oninput = debounce(() => {
   if (current === "media") loadMedia();
 });
 $("mediaFilter").onchange = () => loadMedia();
-setMode("usb");
+let active = false;
+for (const event of ["pointerdown", "keydown", "scroll"])
+  document.addEventListener(event, () => { active = true; }, { capture: true, passive: true });
+setInterval(async () => {
+  if (!["report", "chat", "media"].includes(current)) return;
+  const state = await api(active ? "activity" : "state");
+  active = false;
+  if (state.expired || state.closed || (!state.info && !state.busy && !("expired" in state))) location.reload();
+}, 15000);
+setMode(location.hash === "#open" ? "open" : "usb");
 poll();

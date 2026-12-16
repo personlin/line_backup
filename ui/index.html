@@ -41,6 +41,14 @@
             ><button data-mode="open">開啟封存</button>
           </div>
           <p id="guide"></p>
+          <div id="openOptions" hidden>
+            <label for="format">封存格式</label>
+            <select id="format">
+              <option value="folder">一般封存或 .partial 資料夾</option>
+              <option value="image">加密封存（.sparsebundle）</option>
+              <option value="recover">接續加密暫存</option>
+            </select>
+          </div>
           <div id="sourceRow">
             <label id="srcLabel" for="source">備份資料夾</label>
             <div class="field">
@@ -59,6 +67,10 @@
             </div>
             <small id="space"></small>
           </div>
+          <div id="usbSize">
+            <label for="used">iPhone 已使用空間（GiB）<span>選填，用於估算整機備份</span></label>
+            <input type="number" id="used" min="0" max="16384" step="any" placeholder="在 iPhone 儲存空間查看" />
+          </div>
           <div id="passRow">
             <label for="password">本機備份密碼 <span>未加密請留空</span></label
             ><input
@@ -67,6 +79,19 @@
               autocomplete="off"
               placeholder="Finder 備份密碼，僅供本次解密"
             />
+          </div>
+          <div class="protect" id="protect">
+            <label><input id="encrypt" type="checkbox" /> 加密 LINE 封存（AES-256）</label>
+            <small>包含 LINE 暫存與索引。整機備份另存，沿用 iPhone 的加密設定。</small>
+          </div>
+          <div id="archiveKey" hidden>
+            <label for="key">LINE 封存密碼</label>
+            <input id="key" type="password" autocomplete="off" />
+            <div id="repeatKey">
+              <label for="confirmKey">再次輸入封存密碼</label>
+              <input id="confirmKey" type="password" autocomplete="new-password" />
+              <small>至少 10 個字元。請另行妥善保存，忘記密碼無法復原。</small>
+            </div>
           </div>
           <button class="primary" id="start">建立備份與封存</button>
         </section>
@@ -87,22 +112,27 @@
               <p>Mac 封存僅供瀏覽，無法匯回 LINE。標準備份只含文字，重要媒體請另存。</p>
             </li>
           </ol>
-          <div class="privacy">封存含明文訊息與檔案。請儲存在受保護、未同步至雲端的位置。</div>
+          <div class="privacy">一般封存含明文訊息與檔案。建議勾選加密，並避開雲端同步資料夾。</div>
         </aside>
       </div>
     </main>
     <section id="busy" hidden>
       <div class="spinner"></div>
       <h2 id="progress"></h2>
-      <p>請保持終端機開啟，並避免 Mac 進入睡眠。</p>
+      <p>請保持程式開啟，並接上電源。複製前會檢查磁碟空間。</p>
     </section>
     <main id="report" hidden>
       <div class="eyebrow">封存報告　/　SHA-256</div>
       <div class="row">
-        <h1>檔案驗證通過</h1>
+        <h1 id="reportTitle">檔案驗證通過</h1>
         <button id="verify">重新驗證所有檔案</button>
       </div>
+      <section id="quality" class="quality">
+        <strong id="qualityTitle"></strong>
+        <p id="qualityText"></p>
+      </section>
       <p id="details"></p>
+      <small id="lockInfo">閒置 15 分鐘後會關閉封存。使用完畢請按「結束」。</small>
       <div class="metrics" id="metrics"></div>
       <div class="workspace">
         <section class="card">
