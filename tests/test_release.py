@@ -6,6 +6,7 @@ import sys
 import tempfile
 import time
 import unittest
+from contextlib import closing
 from pathlib import Path
 from unittest.mock import patch
 
@@ -13,7 +14,7 @@ import app
 from tests.test_archive import fixture, QUIET, PASSWORD
 from vault import cache, space
 from vault.archive import create, finish, parse_status, stage, verify
-from vault.ios import Problem
+from vault.ios import Problem, readonly
 from vault.secure import Image
 
 
@@ -22,6 +23,19 @@ class ReleaseTests(unittest.TestCase):
         self.parent = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
         self.enterContext(patch.object(cache, "CACHE", self.parent / "cache"))
         self.src = self.parent / "source"
+
+    def test_readonly_uri_with_special_characters(self):
+        path = self.parent / "備份 #1 ? 50%.sqlite"
+        with closing(sqlite3.connect(path)) as db:
+            db.execute("CREATE TABLE sample(id INTEGER)")
+        for immutable in (False, True):
+            with self.subTest(immutable=immutable), patch("sqlite3.connect", wraps=sqlite3.connect) as connect:
+                with closing(readonly(path, immutable=immutable)) as db:
+                    self.assertTrue(connect.call_args.kwargs.get("uri"))
+                    self.assertEqual(db.execute("SELECT count(*) FROM sample").fetchone()[0], 0)
+                    db.execute("PRAGMA query_only=OFF")
+                    with self.assertRaisesRegex(sqlite3.OperationalError, "readonly"):
+                        db.execute("INSERT INTO sample VALUES (1)")
 
     def test_schema_change_preserves_original_and_flags_unreadable(self):
         class ChangedSchema(sqlite3.Connection):

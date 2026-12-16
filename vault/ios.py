@@ -34,7 +34,8 @@ def read_plist(path):
 def readonly(path, immutable=True):
     if not regular(path):
         raise Problem(f"找不到檔案 {path.name}")
-    db = sqlite3.connect(path.as_uri() + "?mode=ro" + ("&immutable=1" if immutable else ""))
+    uri = path.as_uri() + "?mode=ro" + ("&immutable=1" if immutable else "")
+    db = sqlite3.connect(uri, uri=True)
     db.row_factory = sqlite3.Row
     db.execute("PRAGMA trusted_schema=OFF")
     db.execute("PRAGMA query_only=ON")
