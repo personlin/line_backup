@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="zh-Hant">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>拾光 · LINE 本機封存</title>
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <header>
+      <div class="brand">
+        <svg viewBox="0 0 40 40" aria-hidden="true">
+          <rect width="40" height="40" rx="12" fill="#156b57" />
+          <path d="M10 14h20v12a2 2 0 0 1-2 2h-8l-5 4v-4h-3a2 2 0 0 1-2-2Z" fill="#eaffec" />
+          <path d="M9 10h22M17 19h6" stroke="#eaffec" stroke-width="3" stroke-linecap="round" />
+          <path d="M17 19h6" stroke="#156b57" stroke-width="2.5" stroke-linecap="round" /></svg
+        >拾光 <span>LINE 本機封存</span>
+      </div>
+      <nav id="nav" hidden>
+        <button data-tab="report">封存報告</button><button data-tab="chat">對話</button
+        ><button data-tab="media">媒體庫</button>
+      </nav>
+      <div class="actions">
+        <span class="local">●　僅限這台 Mac</span><button id="close" hidden>關閉封存</button
+        ><button id="quit">結束</button>
+      </div>
+    </header>
+    <div id="alert" role="alert" hidden></div>
+    <main id="home">
+      <section class="intro">
+        <div class="eyebrow">本機資料庫　/　開始使用</div>
+        <h1>留下對話，也留住回憶。</h1>
+        <p>
+          透過 USB 備份 iPhone，或匯入現有的 Finder 備份。<br />封存後，拔掉手機也能閱讀訊息、搜尋對話與查看媒體。
+        </p>
+      </section>
+      <div class="workspace">
+        <section class="card setup">
+          <div class="modes">
+            <button data-mode="usb">USB 備份</button><button data-mode="import">匯入 Finder 備份</button
+            ><button data-mode="open">開啟封存</button>
+          </div>
+          <p id="guide"></p>
+          <div id="sourceRow">
+            <label id="srcLabel" for="source">備份資料夾</label>
+            <div class="field">
+              <input id="source" placeholder="貼上路徑，或選擇資料夾" /><button data-choose="source">
+                選擇…
+              </button>
+            </div>
+            <small id="sourceInfo"></small>
+          </div>
+          <div id="destRow">
+            <label for="dest">儲存位置</label>
+            <div class="field">
+              <input id="dest" placeholder="建議使用加密的外接硬碟" /><button data-choose="dest">
+                選擇…
+              </button>
+            </div>
+            <small id="space"></small>
+          </div>
+          <div id="passRow">
+            <label for="password">本機備份密碼 <span>未加密請留空</span></label
+            ><input
+              id="password"
+              type="password"
+              autocomplete="off"
+              placeholder="Finder 備份密碼，僅供本次解密"
+            />
+          </div>
+          <button class="primary" id="start">建立備份與封存</button>
+        </section>
+        <aside class="card note">
+          <div class="eyebrow">重新安裝 LINE 前</div>
+          <h2>先核對，再清理</h2>
+          <ol>
+            <li>
+              <b>保留手機原始資料</b>
+              <p>iOS 可能排除快取或未下載的檔案，已過期的媒體也可能無法取得。</p>
+            </li>
+            <li>
+              <b>檢查封存報告</b>
+              <p>比對重要聊天室、日期和附件，實際點開原圖、影片與語音。另存一份到其他磁碟。</p>
+            </li>
+            <li>
+              <b>完成 LINE 官方備份</b>
+              <p>Mac 封存僅供瀏覽，無法匯回 LINE。標準備份只含文字，重要媒體請另存。</p>
+            </li>
+          </ol>
+          <div class="privacy">封存含明文訊息與檔案。請儲存在受保護、未同步至雲端的位置。</div>
+        </aside>
+      </div>
+    </main>
+    <section id="busy" hidden>
+      <div class="spinner"></div>
+      <h2 id="progress"></h2>
+      <p>請保持終端機開啟，並避免 Mac 進入睡眠。</p>
+    </section>
+    <main id="report" hidden>
+      <div class="eyebrow">封存報告　/　SHA-256</div>
+      <div class="row">
+        <h1>檔案驗證通過</h1>
+        <button id="verify">重新驗證所有檔案</button>
+      </div>
+      <p id="details"></p>
+      <div class="metrics" id="metrics"></div>
+      <div class="workspace">
+        <section class="card">
+          <h2>附件核對</h2>
+          <p>依訊息類型和檔案路徑估算，不代表手機上所有原檔都已備份。</p>
+          <div id="coverage"></div>
+          <button id="gaps" class="primary">檢視待核對訊息</button>
+        </section>
+        <aside class="card note">
+          <h2>請先保留手機資料</h2>
+          <p>
+            雜湊驗證只確認封存檔案與匯入時一致。請抽查重要對話與媒體，另存第二份封存，並先做 LINE
+            官方備份。此封存無法匯回手機。
+          </p>
+          <details id="warningDetails" hidden>
+            <summary id="warningTitle">匯入注意事項</summary>
+            <div id="warnings"></div>
+          </details>
+          <button id="browse">瀏覽所有對話 →</button>
+        </aside>
+      </div>
+    </main>
+    <main id="chat" hidden>
+      <aside class="sidebar">
+        <input id="roomQuery" type="search" placeholder="搜尋聊天室" />
+        <div id="rooms"></div>
+      </aside>
+      <section class="thread">
+        <div class="threadHead">
+          <div class="row">
+            <h2 id="chatName">全部對話</h2>
+            <button id="all">全部對話</button>
+          </div>
+          <div class="field">
+            <input id="msgQuery" type="search" placeholder="搜尋訊息或傳送者" /><select id="msgFilter">
+              <option value="">全部訊息</option>
+              <option value="gaps">待核對附件</option>
+            </select>
+          </div>
+        </div>
+        <div id="messages"></div>
+        <div class="paging">
+          <button id="older">← 更早</button><span id="page"></span><button id="newer">較新 →</button>
+        </div>
+      </section>
+    </main>
+    <main id="media" hidden>
+      <div class="row">
+        <h1>媒體庫</h1>
+        <select id="mediaFilter">
+          <option value="">所有媒體與附件</option>
+          <option value="image">照片（不含縮圖）</option>
+          <option value="video">影片</option>
+          <option value="audio">語音</option>
+          <option value="file">其他檔案</option>
+          <option value="thumb">縮圖</option>
+          <option value="unlinked">未配對檔案</option>
+        </select>
+      </div>
+      <input id="mediaQuery" type="search" placeholder="搜尋檔案路徑或聊天室" />
+      <div id="gallery"></div>
+      <button id="moreMedia">載入更多</button>
+    </main>
+    <dialog id="lightbox"><button id="dismiss">關閉 ✕</button><img alt="放大預覽" id="large" /></dialog>
+    <script src="app.js"></script>
+  </body>
+</html>

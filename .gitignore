@@ -1,0 +1,14 @@
+__pycache__/
+*.pyc
+.DS_Store
+.venv/
+*.sqlite*
+*.db*
+*.plist
+*.partial/
+LINE-*/
+iPhone-*/
+
+.ruff_cache/
+
+瀏覽 * 的 LINE 備份.command
