@@ -177,6 +177,7 @@ class ArchiveTests(unittest.TestCase):
             patch("app.server") as server,
             patch("app.choose", return_value="") as choose,
             patch("app.webbrowser.open") as browser,
+            patch("app.open_window", return_value=None),
             patch("builtins.print"),
         ):
             app.main()
