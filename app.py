@@ -7,7 +7,9 @@ import os
 import re
 import secrets
 import sqlite3
+import shutil
 import subprocess
+import tempfile
 import threading
 import sys
 import time
@@ -419,6 +421,55 @@ def server():
     return http
 
 
+def open_window(url):
+    """Windows: show the UI in a chromeless Edge/Chrome app window. Returns (process, profile) or None."""
+    if sys.platform != "win32":
+        return None
+    roots = [os.environ.get(k) for k in ("ProgramFiles(x86)", "ProgramFiles", "LOCALAPPDATA")]
+    for rel in (("Microsoft", "Edge", "Application", "msedge.exe"), ("Google", "Chrome", "Application", "chrome.exe")):
+        for root in filter(None, roots):
+            exe = Path(root, *rel)
+            if exe.is_file():
+                # A private profile keeps this a separate process that lives exactly as long as the window,
+                # and is deleted on exit so no page cache of the chats is left behind.
+                profile = tempfile.mkdtemp(prefix="LineBackup-ui-")
+                cmd = [str(exe), f"--app={url}", f"--user-data-dir={profile}", "--no-first-run",
+                       "--disable-sync", "--window-size=1280,860"]
+                return subprocess.Popen(cmd), profile
+    return None
+
+
+def hide_console():
+    """Double-clicked console exe: drop the console it owns. A shell's console is left alone."""
+    import ctypes
+
+    kernel = ctypes.windll.kernel32
+    if kernel.GetConsoleProcessList((ctypes.c_uint * 2)(), 2) == 1:
+        kernel.FreeConsole()
+
+
+def serve_in_window(http, window):
+    """Serve until the window is closed or the UI quits. False if the window died at once (kept serving needed)."""
+    proc, profile = window
+    thread = threading.Thread(target=http.serve_forever)
+    thread.start()
+    started = time.monotonic()
+    try:
+        while thread.is_alive() and proc.poll() is None:
+            time.sleep(0.3)
+        if proc.poll() is not None and time.monotonic() - started < 3 and thread.is_alive():
+            # Browser handed the URL to an already-running instance: no window to wait for.
+            return False
+        http.shutdown()
+        thread.join()
+        return True
+    finally:
+        if proc.poll() is None:
+            proc.terminate()
+        proc.wait()
+        shutil.rmtree(profile, ignore_errors=True)
+
+
 def main():
     if os.name == "nt":
         if hasattr(sys.stdout, "reconfigure") and not sys.stdout.isatty():
@@ -480,9 +531,14 @@ def main():
         url = f"http://{http.host}/{http.session.token}/"
         if args.action == "view":
             url += "#open"
-        if sys.stdout is not None:
+        window = None if args.no_browser else open_window(url)
+        if window:
+            hide_console()
+            if serve_in_window(http, window):
+                return
+        elif sys.stdout is not None:
             print("請保持此視窗開啟。結束請按 Control + C。\n" + url, flush=True)
-        if not args.no_browser:
+        if not args.no_browser and not window:
             if sys.platform == "darwin" and getattr(sys, "frozen", False):
                 subprocess.run(["/usr/bin/open", url], check=True)
             else:

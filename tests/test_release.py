@@ -24,6 +24,57 @@ class ReleaseTests(unittest.TestCase):
         self.enterContext(patch.object(cache, "CACHE", self.parent / "cache"))
         self.src = self.parent / "source"
 
+    def test_app_window(self):
+        exe = self.parent / "Microsoft" / "Edge" / "Application" / "msedge.exe"
+        exe.parent.mkdir(parents=True)
+        exe.touch()
+        env = {"ProgramFiles(x86)": str(self.parent), "ProgramFiles": "", "LOCALAPPDATA": ""}
+        with patch.object(sys, "platform", "linux"):
+            self.assertIsNone(app.open_window("http://127.0.0.1:1/t/"))
+        with patch.object(sys, "platform", "win32"), patch.dict(os.environ, env), \
+                patch("subprocess.Popen") as popen, patch("tempfile.mkdtemp", return_value=str(self.parent / "p")):
+            proc, profile = app.open_window("http://127.0.0.1:1/t/")
+        cmd = popen.call_args.args[0]
+        self.assertEqual(cmd[0], str(exe))
+        self.assertIn("--app=http://127.0.0.1:1/t/", cmd)
+        self.assertIn(f"--user-data-dir={profile}", cmd)
+
+    def test_window_session_ends_with_window_or_quit(self):
+        class Http:
+            def __init__(self):
+                self.stop = __import__("threading").Event()
+
+            def serve_forever(self):
+                self.stop.wait()
+
+            def shutdown(self):
+                self.stop.set()
+
+        class Proc:
+            def __init__(self, code=None):
+                self.code = code
+
+            poll = lambda self: self.code
+            terminate = lambda self: setattr(self, "code", 0)
+            wait = lambda self: self.code
+
+        profile = self.parent / "profile"
+        profile.mkdir()
+        # window closed by the user after the grace period
+        with patch("time.monotonic", side_effect=[0, 10, 10]):
+            proc = Proc()
+            http = Http()
+            timer = __import__("threading").Timer(0.5, lambda: setattr(proc, "code", 0))
+            timer.start()
+            self.assertTrue(app.serve_in_window(http, (proc, str(profile))))
+        self.assertTrue(http.stop.is_set())
+        self.assertFalse(profile.exists())
+        # browser handed the URL to another instance and exited at once: keep serving
+        http = Http()
+        with patch("time.monotonic", side_effect=[0, 1, 1]):
+            self.assertFalse(app.serve_in_window(http, (Proc(0), str(self.parent))))
+        http.shutdown()
+
     def test_readonly_uri_with_special_characters(self):
         question = "？" if os.name == "nt" else "?"
         path = self.parent / f"備份 #1 {question} 50%.sqlite"
