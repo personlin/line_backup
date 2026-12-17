@@ -78,7 +78,8 @@ class WindowsTests(unittest.TestCase):
 
     def test_executable_opens_default_browser(self):
         with (patch.object(sys, "frozen", True, create=True), patch.object(sys, "argv", ["LineBackup.exe"]),
-              patch("app.server") as server, patch("app.webbrowser.open") as browser, patch("builtins.print")):
+              patch("app.server") as server, patch("app.webbrowser.open") as browser, patch("builtins.print"),
+              patch("app.open_window", return_value=None)):
             http = server.return_value.__enter__.return_value
             http.host = "127.0.0.1:1234"
             http.session.token = "synthetic"
