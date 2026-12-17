@@ -1,4 +1,4 @@
-name: macOS tests and release
+name: macOS and Windows tests and release
 on:
   push:
     branches: [main]
@@ -14,8 +14,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        runner: [macos-15, macos-15-intel]
+        runner: [macos-15, macos-15-intel, windows-latest]
     runs-on: ${{ matrix.runner }}
+    env:
+      PYTHON: ${{ matrix.runner == 'windows-latest' && '.venv/Scripts/python.exe' || '.venv/bin/python' }}
     timeout-minutes: 35
     steps:
       - uses: actions/checkout@v6
@@ -25,22 +27,32 @@ jobs:
         with:
           python-version: '3.14'
       - name: Install dependencies
+        shell: bash
         run: |
           python -m venv .venv
-          .venv/bin/python -m pip install -r requirements-build.txt
+          "$PYTHON" -m pip install -r requirements-build.txt
       - name: Test local viewer, recovery and encrypted images
+        shell: bash
         run: |
           node --check ui/app.js
-          zsh -n open-line-backup.command
-          zsh -n view-line-backup.command
-          TEST_HDIUTIL=1 .venv/bin/python -m unittest -v
+          if [[ "$RUNNER_OS" == "macOS" ]]; then
+            zsh -n open-line-backup.command
+            zsh -n view-line-backup.command
+          fi
+          TEST_HDIUTIL=1 "$PYTHON" -m unittest -v
       - name: Build and verify standalone app and installer
+        if: runner.os == 'macOS'
         run: scripts/build-macos.sh
+      - name: Build and verify Windows executable and ZIP
+        if: runner.os == 'Windows'
+        shell: bash
+        run: '"$PYTHON" scripts/build-windows.py'
       - uses: actions/upload-artifact@v7
         with:
           name: LineBackup-${{ matrix.runner }}
           path: |
             dist/*.dmg
+            dist/*.zip
             dist/*.sha256
           if-no-files-found: error
           retention-days: 14
@@ -65,8 +77,10 @@ jobs:
         run: |
           test -f LineBackup-arm64.dmg
           test -f LineBackup-x86_64.dmg
+          test -f LineBackup-Windows-x64.zip
+          test -f LineBackup-Windows-x64.zip.sha256
           sha256sum -c *.sha256
           gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --draft \
             --title "LineBackup $TAG" --generate-notes \
-            --notes "測試版。僅有本機簽章，尚未經 Apple 公證。發布前請核對授權與兩種架構的安裝測試。" \
-            *.dmg *.sha256
+            --notes "測試版。macOS 僅有本機簽章，尚未經 Apple 公證。Windows 執行檔未簽章。發布前請核對授權與各平台的安裝測試。" \
+            *.dmg *.zip *.sha256

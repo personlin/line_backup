@@ -13,7 +13,7 @@ from unittest.mock import patch
 import app
 from tests.test_archive import fixture, QUIET, PASSWORD
 from vault import cache, space
-from vault.archive import create, finish, parse_status, stage, verify
+from vault.archive import create, finish, index_lock, parse_status, stage, verify
 from vault.ios import Problem, readonly
 from vault.secure import Image
 
@@ -25,7 +25,8 @@ class ReleaseTests(unittest.TestCase):
         self.src = self.parent / "source"
 
     def test_readonly_uri_with_special_characters(self):
-        path = self.parent / "備份 #1 ? 50%.sqlite"
+        question = "？" if os.name == "nt" else "?"
+        path = self.parent / f"備份 #1 {question} 50%.sqlite"
         with closing(sqlite3.connect(path)) as db:
             db.execute("CREATE TABLE sample(id INTEGER)")
         for immutable in (False, True):
@@ -83,12 +84,12 @@ class ReleaseTests(unittest.TestCase):
     def test_concurrent_resume_refused(self):
         fixture(self.src)
         root = stage(self.src, self.parent, progress=QUIET)
-        import fcntl
-        with (root / "scratch" / "files.sqlite").open("rb") as locked:
-            fcntl.flock(locked, fcntl.LOCK_EX)
+        with index_lock(root):
             with self.assertRaisesRegex(Problem, "另一個"):
                 finish(root, QUIET)
-        finish(root, QUIET)
+        dest = finish(root, QUIET)
+        self.assertFalse((dest / "scratch").exists())
+        self.assertFalse(list(self.parent.glob("*.lock")))
 
     def test_encryption_never_falls_back_to_plaintext(self):
         fixture(self.src)

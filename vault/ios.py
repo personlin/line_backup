@@ -20,6 +20,10 @@ class Problem(Exception):
     pass
 
 
+def linked(path):
+    return path.is_symlink() or (os.name == "nt" and path.is_junction())
+
+
 def regular(path):
     return not path.is_symlink() and path.is_file()
 
@@ -75,7 +79,7 @@ def unwrap(key, value):
     try:
         return aes_key_unwrap(key, value)
     except (InvalidUnwrap, ValueError) as e:
-        raise Problem("無法解密。請確認 Finder 本機備份密碼及備份完整性。") from e
+        raise Problem("無法解密。請確認 iPhone 本機備份密碼及備份完整性。") from e
 
 
 class Keybag:
@@ -183,14 +187,14 @@ def object_path(root, fid):
     if not re.fullmatch("[0-9a-f]{40}", fid):
         raise Problem("備份檔案識別碼無效。")
     path = root / fid[:2] / fid
-    if path.parent.is_symlink() or path.is_symlink():
-        raise Problem("不接受符號連結。")
+    if linked(path.parent) or linked(path):
+        raise Problem("不接受符號連結或目錄接合點。")
     return path
 
 
 def pack_path(root):
     path = root / "objects" / "media.bin"
-    if path.parent.is_symlink() or not regular(path):
+    if linked(path.parent) or not regular(path):
         raise Problem("找不到封存媒體檔或路徑無效。")
     return path
 
@@ -198,7 +202,7 @@ def pack_path(root):
 def source_info(root):
     status = read_plist(root / "Status.plist")
     if str(status.get("SnapshotState", "")).lower() != "finished":
-        raise Problem("iPhone 備份尚未完成。請等 Finder 或 USB 備份結束。")
+        raise Problem("iPhone 備份尚未完成。請等整機備份結束。")
     manifest = read_plist(root / "Manifest.plist")
     if not regular(root / "Manifest.db") or (root / "Manifest.db-wal").exists():
         raise Problem("找不到已完成的 Manifest.db，請檢查備份版本與狀態。")
@@ -340,6 +344,8 @@ def binary(name):
 
 def usb_backup(destination, progress):
     space.check(destination.parent, check_format=True)
+    if os.name == "nt":
+        return asyncio.run(python_usb(destination, progress))
     device, backup = binary("idevice_id"), binary("idevicebackup2")
     if not device or not backup:
         return asyncio.run(python_usb(destination, progress))
@@ -376,12 +382,13 @@ async def python_usb(destination, progress):
         from pymobiledevice3.lockdown import create_using_usbmux
         from pymobiledevice3.services.mobilebackup2 import Mobilebackup2Service
     except ImportError as e:
-        raise Problem("請先安裝 pymobiledevice3 或 libimobiledevice，或選擇 Finder 備份。") from e
+        raise Problem("請先安裝 pymobiledevice3，或匯入已完成的 iPhone 本機備份。") from e
+    hint = "請確認「Apple 裝置」或 iTunes 能辨識手機。" if os.name == "nt" else "請確認 Finder 能辨識手機。"
     try:
         devices = [d for d in await list_devices() if d.is_usb]
         if len(devices) != 1:
-            raise Problem("請只用 USB 連接一台 iPhone，解鎖後再試。")
-        progress("請在 iPhone 上確認信任這台 Mac，並留意密碼提示")
+            raise Problem("請只用 USB 連接一台 iPhone，解鎖後再試。" + hint)
+        progress("請在 iPhone 上確認信任這台電腦，並留意密碼提示")
         async with await create_using_usbmux(serial=devices[0].serial, connection_type="USB") as client:
             destination.mkdir(mode=0o700)
 
@@ -398,5 +405,5 @@ async def python_usb(destination, progress):
         raise
     except Exception as e:
         raise Problem(
-            f"USB 備份失敗（{type(e).__name__}）。請檢查手機信任、磁碟空間或改用 Finder。備份位置：{destination}"
+            f"USB 備份失敗（{type(e).__name__}）。{hint}請檢查信任與磁碟空間，或匯入已完成的本機備份。備份位置：{destination}"
         ) from e

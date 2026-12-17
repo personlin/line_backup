@@ -17,16 +17,19 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import quote
 
-from vault import space
-from vault.secure import Image
+from vault import desktop, space
+from vault.secure import Image, require_images
 from vault.archive import parse_status, create, finish, open_archive, unique, report, EXT, MISC
-from vault.ios import Problem, readonly, object_path, pack_path, source_info, usb_backup, regular
+from vault.ios import Problem, linked, readonly, object_path, pack_path, source_info, usb_backup, regular
 
 UI = Path(__file__).resolve().parent / "ui"
 LIMIT = 60
 
 
 def folder(value):
+    if os.name == "nt" and value:
+        # File Explorer's "Copy as path" includes double quotes.
+        value = str(value).strip().strip('"')
     if not value:
         raise Problem("請先選擇資料夾。")
     path = Path(value).expanduser().resolve()
@@ -36,6 +39,10 @@ def folder(value):
 
 
 def choose(finder=False, archive=False, image=False):
+    if image:
+        require_images()
+    if os.name == "nt":
+        return desktop.choose_windows(backup=finder, archive=archive)
     script = 'POSIX path of (choose folder with prompt "選擇資料夾")'
     if archive:
         script = 'POSIX path of (choose folder with prompt "選擇含有 report.json 的 LINE 封存資料夾")'
@@ -148,17 +155,14 @@ class Session:
                 except (OSError, Problem, subprocess.TimeoutExpired):
                     self.state["error"] = "磁碟尚未退出，請關閉佔用檔案後按「結束」。"
 
+    @desktop.keep_awake()
     def run(self, action, params):
         def update(msg):
             self.state["progress"] = msg
 
-        inhibitor = None
         try:
-            if Path("/usr/bin/caffeinate").exists():
-                try:
-                    inhibitor = subprocess.Popen(["/usr/bin/caffeinate", "-i", "-w", str(os.getpid())])
-                except OSError:
-                    pass
+            if params.get("encrypt"):
+                require_images()
             if action != "verify":
                 self.close_archive()
             self.state.pop("cached_at", None)
@@ -224,16 +228,13 @@ class Session:
             except (OSError, Problem, subprocess.TimeoutExpired):
                 self.state["error"] += " 磁碟仍在使用中，請關閉佔用檔案後按「結束」。"
         finally:
-            if inhibitor:
-                inhibitor.terminate()
-                inhibitor.wait()
             params.clear()
             self.last_use = time.monotonic()
             self.state["busy"] = False
 
     def api(self, action, params):
         if action == "state":
-            return self.state.copy()
+            return dict(self.state, platform=sys.platform)
         if action == "activity":
             self.expire()
             self.last_use = time.monotonic()
@@ -341,7 +342,7 @@ class Handler(BaseHTTPRequestHandler):
                 row = db.execute(
                     "SELECT * FROM files WHERE id=? AND mime IS NOT NULL", (int(match[2]),)
                 ).fetchone()
-            if not row or not row["size"] or (root / "objects").is_symlink():
+            if not row or not row["size"] or linked(root / "objects"):
                 return self.send_error(404)
             start = row["packed_at"] if "packed_at" in row.keys() else None
             path = pack_path(root) if start is not None else object_path(root / "objects", row["fid"])
@@ -419,7 +420,11 @@ def server():
 
 
 def main():
-    os.umask(0o077)
+    if os.name == "nt":
+        if hasattr(sys.stdout, "reconfigure") and not sys.stdout.isatty():
+            sys.stdout.reconfigure(encoding="utf-8")
+    else:
+        os.umask(0o077)
     parser = argparse.ArgumentParser()
     parser.add_argument(
         "action", choices=["start", "import", "resume", "verify", "usb", "view"], default="start", nargs="?"
@@ -434,6 +439,12 @@ def main():
         from pymobiledevice3.services.mobilebackup2 import Mobilebackup2Service
         from pymobiledevice3.lockdown import create_using_usbmux
         from pymobiledevice3.usbmux import list_devices
+        if os.name == "nt":
+            from tkinter import Tcl
+            from pymobiledevice3.osu.os_utils import get_os_utils
+
+            if not Tcl().eval("info patchlevel") or not get_os_utils().usbmux_address:
+                raise RuntimeError("Missing Windows desktop or USB support")
         if not all((UI / name).stat().st_size for name in ("app.js", "style.css", "index.html")):
             raise RuntimeError("Missing interface resources")
         if not all((Cipher, Mobilebackup2Service, create_using_usbmux, list_devices)):
@@ -461,7 +472,8 @@ def main():
         except Problem as exc:
             print(exc)
     with server() as http:
-        if args.action == "view" and args.path and Path(args.path).suffix.lower() == ".sparsebundle":
+        if (sys.platform == "darwin" and args.action == "view" and args.path
+                and Path(args.path).suffix.lower() == ".sparsebundle"):
             http.session.state["image_path"] = args.path
         elif args.action == "view" and args.path:
             http.session.api("open", dict(source=args.path))
@@ -471,7 +483,7 @@ def main():
         if sys.stdout is not None:
             print("請保持此視窗開啟。結束請按 Control + C。\n" + url, flush=True)
         if not args.no_browser:
-            if getattr(sys, "frozen", False):
+            if sys.platform == "darwin" and getattr(sys, "frozen", False):
                 subprocess.run(["/usr/bin/open", url], check=True)
             else:
                 webbrowser.open(url)

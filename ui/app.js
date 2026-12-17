@@ -32,7 +32,8 @@ function size(n) {
   }
   return n.toFixed(i ? 1 : 0) + " " + u[i];
 }
-let mode = "usb",
+let platform,
+  mode = "usb",
   current = "",
   room = 0,
   offset = 0,
@@ -49,15 +50,33 @@ const guides = {
     "開啟封存",
   ],
 };
+function configure(os) {
+  platform = os;
+  if (os === "win32") {
+    guides.usb[0] = "請先確認「Apple 裝置」或 iTunes 能辨識這台 iPhone。結束其他備份作業，保持 USB 連線並解鎖手機。";
+    guides.import[0] = "選擇「Apple 裝置」或 iTunes 已完成的備份。請選含 Manifest.db 和 Status.plist 的裝置子資料夾。";
+  }
+  if (os !== "darwin") {
+    $("privacy").textContent = "即使 iPhone 備份已加密，匯出的 LINE 資料夾和暫存仍含明文。請使用加密磁碟，並避開雲端同步資料夾。";
+    $("encrypt").disabled = $("format").disabled = true;
+  }
+  setMode(location.hash === "#open" ? "open" : "usb");
+}
+function readPath(id) {
+  const value = $(id).value.trim();
+  return platform === "win32" ? value.replace(/^"(.*)"$/, "$1") : value;
+}
+const isImage = (path) => /\.sparsebundle[\\/]*$/i.test(path);
+const isPartial = (path) => /\.partial[\\/]*$/.test(path);
 function setMode(m) {
   mode = m;
   document
     .querySelectorAll("[data-mode]")
     .forEach((b) => b.classList.toggle("active", b.dataset.mode === m));
   $("sourceRow").hidden = m === "usb";
-  $("openOptions").hidden = m !== "open";
+  $("openOptions").hidden = m !== "open" || platform !== "darwin";
   $("usbSize").hidden = m !== "usb";
-  $("protect").hidden = m === "open";
+  $("protect").hidden = m === "open" || platform !== "darwin";
   $("destRow").hidden = $("passRow").hidden = m === "open";
   $("srcLabel").textContent = m === "open" ? "LINE 封存資料夾" : "iPhone 備份資料夾";
   $("source").value = $("password").value = $("sourceInfo").textContent = "";
@@ -66,10 +85,10 @@ function setMode(m) {
   error();
 }
 function imageMode() {
-  return mode === "open" && $("format").value !== "folder";
+  return platform === "darwin" && mode === "open" && $("format").value !== "folder";
 }
 function updateEncryption() {
-  $("archiveKey").hidden = mode === "open" ? !imageMode() : !$("encrypt").checked;
+  $("archiveKey").hidden = platform !== "darwin" || (mode === "open" ? !imageMode() : !$("encrypt").checked);
   $("repeatKey").hidden = mode === "open";
   $("key").value = $("confirmKey").value = "";
   if (mode === "open") {
@@ -88,17 +107,22 @@ $("format").onchange = () => {
 $("encrypt").onchange = updateEncryption;
 document.querySelectorAll("[data-mode]").forEach((b) => (b.onclick = () => setMode(b.dataset.mode)));
 async function inspect(id) {
-  const path = $(id).value.trim();
+  const path = readPath(id);
   const target = $(id === "dest" ? "space" : "sourceInfo");
   target.textContent = "";
   if (mode === "open" && id === "source") {
     if (imageMode()) return;
-    if (/\.sparsebundle\/?$/i.test(path)) {
+    if (isImage(path)) {
+      if (platform !== "darwin") {
+        $("start").textContent = guides.open[1];
+        target.textContent = ".sparsebundle 加密封存只能在 macOS 上開啟。";
+        return;
+      }
       $("format").value = "image";
       updateEncryption();
       return;
     }
-    const pending = path.replace(/\/+$/, "").endsWith(".partial");
+    const pending = isPartial(path);
     $("start").textContent = pending ? "接續建立索引並驗證" : guides.open[1];
     target.textContent = pending ? "僅適用已完成複製的暫存。成功後會將資料夾改為正式封存名稱。" : "";
     return;
@@ -153,6 +177,7 @@ function show(tab) {
 document.querySelectorAll("[data-tab]").forEach((b) => (b.onclick = () => show(b.dataset.tab)));
 async function poll(delay = 80) {
   const state = await api("state");
+  if (!platform) configure(state.platform);
   if (state.busy) {
     $("progress").textContent = state.progress;
     show("busy");
@@ -192,18 +217,18 @@ async function start(action, args = {}) {
 }
 $("start").onclick = async () => {
   error();
-  const source = $("source").value.trim(),
-    dest = $("dest").value.trim(),
+  const source = readPath("source"),
+    dest = readPath("dest"),
     password = $("password").value;
   if ((mode !== "usb" && !source) || (mode !== "open" && !dest)) return error("請先選擇資料夾。");
-  const encrypt = mode !== "open" && $("encrypt").checked;
+  const encrypt = platform === "darwin" && mode !== "open" && $("encrypt").checked;
   const archive_password = encrypt || imageMode() ? $("key").value : "";
   const used_gib = mode === "usb" ? Number($("used").value) : 0;
   if (mode === "usb" && !$("used").validity.valid) return error("請確認 iPhone 已使用空間。");
   if (encrypt && Array.from(archive_password).length < 10) return error("封存密碼至少需要 10 個字元。");
   if (encrypt && archive_password !== $("confirmKey").value) return error("兩次輸入的封存密碼不一致。");
   if (imageMode() && !archive_password) return error("請輸入 LINE 封存密碼。");
-  if (imageMode() && !/\.sparsebundle\/?$/i.test(source)) return error("請選擇 .sparsebundle 加密封存。");
+  if (imageMode() && !isImage(source)) return error("請選擇 .sparsebundle 加密封存。");
   if (mode === "import" && (await inspect("source")).encrypted && !password)
     return error("請輸入本機備份密碼。");
   if (mode !== "open") {
@@ -211,7 +236,7 @@ $("start").onclick = async () => {
     if (used_gib && free < (used_gib + 0.5) * 1024 ** 3)
       return error("整機備份預估需 " + size(used_gib * 1024 ** 3) + "，另需 LINE 封存空間。請選擇其他磁碟。");
   }
-  const resume = mode === "open" && ($("format").value === "recover" || source.replace(/\/+$/, "").endsWith(".partial"));
+  const resume = mode === "open" && ((imageMode() && $("format").value === "recover") || isPartial(source));
   if (resume && !confirm("要從這份暫存接續建立索引嗎？驗證完成後將移除暫存清單並改名為正式封存。")) return;
   $("password").value = $("key").value = $("confirmKey").value = "";
   await start(resume ? "resume" : mode, { source, dest, password, encrypt, archive_password, used_gib });
@@ -448,5 +473,4 @@ setInterval(async () => {
   active = false;
   if (state.expired || state.closed || (!state.info && !state.busy && !("expired" in state))) location.reload();
 }, 15000);
-setMode(location.hash === "#open" ? "open" : "usb");
 poll();

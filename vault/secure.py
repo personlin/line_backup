@@ -1,6 +1,7 @@
 """macOS encrypted APFS images. Plaintext stays inside the mounted volume."""
 import plistlib
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
 
@@ -8,6 +9,11 @@ from . import space
 from .ios import Problem
 
 HDI = "/usr/bin/hdiutil"
+
+
+def require_images():
+    if sys.platform != "darwin":
+        raise Problem("只有 macOS 支援 .sparsebundle 加密封存。請在 Mac 上開啟映像，或使用一般封存資料夾。")
 
 
 def _run(args, password, message):
@@ -22,6 +28,7 @@ def _run(args, password, message):
 
 class Image:
     def __init__(self, path):
+        require_images()
         self.path = Path(path)
         self.mount = None
 

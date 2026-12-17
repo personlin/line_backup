@@ -228,11 +228,11 @@ class ArchiveTests(unittest.TestCase):
     def test_cached_archive_checks_report_catalog_and_objects(self):
         root = self.build()
         report = root / "report.json"
-        original = report.read_text()
-        report.write_text(original.replace('"messages": 6', '"messages": 7'))
+        original = report.read_text(encoding="utf-8")
+        report.write_text(original.replace('"messages": 6', '"messages": 7'), encoding="utf-8")
         with self.assertRaises(Problem):
             open_archive(root, QUIET)
-        report.write_text(original)
+        report.write_text(original, encoding="utf-8")
         for path in [next((root / "objects").glob("??/*")), root / "catalog.sqlite"]:
             open_archive(root, QUIET, force=True)
             data = path.read_bytes()
@@ -247,16 +247,26 @@ class ArchiveTests(unittest.TestCase):
         root = self.build()
         pack = root / "objects" / "media.bin"
         self.assertIsNotNone(open_archive(root, QUIET)[1])
+        pack.write_bytes(b"bad")
+        with self.assertRaises(Problem):
+            open_archive(root, QUIET)
+
+    @patch("vault.ios.PACK_THRESHOLD", 1)
+    def test_packed_symlink_rejected(self):
+        root = self.build()
+        pack = root / "objects" / "media.bin"
         other = pack.rename(self.parent / "other")
-        pack.symlink_to(other)
+        try:
+            pack.symlink_to(other)
+        except OSError as exc:
+            if getattr(exc, "winerror", None) == 1314:
+                self.skipTest("Windows symlink privilege unavailable")
+            raise
         with self.assertRaises(Problem):
             open_archive(root, QUIET)
         pack.unlink()
         other.rename(pack)
         open_archive(root, QUIET)
-        pack.write_bytes(b"bad")
-        with self.assertRaises(Problem):
-            open_archive(root, QUIET)
 
     def test_plain_and_wal(self):
         root = self.build()

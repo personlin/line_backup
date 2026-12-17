@@ -21,23 +21,23 @@
         ><button data-tab="media">媒體庫</button>
       </nav>
       <div class="actions">
-        <span class="local">●　僅限這台 Mac</span><button id="close" hidden>關閉封存</button
+        <span class="local">●　僅限這台電腦</span><button id="close" hidden>關閉封存</button
         ><button id="quit">結束</button>
       </div>
     </header>
     <div id="alert" role="alert" hidden></div>
-    <main id="home">
+    <main id="home" hidden>
       <section class="intro">
         <div class="eyebrow">本機資料庫　/　開始使用</div>
         <h1>留下對話，也留住回憶。</h1>
         <p>
-          透過 USB 備份 iPhone，或匯入現有的 Finder 備份。<br />封存後，拔掉手機也能閱讀訊息、搜尋對話與查看媒體。
+          透過 USB 備份 iPhone，或匯入現有的 iPhone 本機備份。<br />封存後，拔掉手機也能閱讀訊息、搜尋對話與查看媒體。
         </p>
       </section>
       <div class="workspace">
         <section class="card setup">
           <div class="modes">
-            <button data-mode="usb">USB 備份</button><button data-mode="import">匯入 Finder 備份</button
+            <button data-mode="usb">USB 備份</button><button data-mode="import">匯入本機備份</button
             ><button data-mode="open">開啟封存</button>
           </div>
           <p id="guide"></p>
@@ -77,10 +77,10 @@
               id="password"
               type="password"
               autocomplete="off"
-              placeholder="Finder 備份密碼，僅供本次解密"
+              placeholder="iPhone 本機備份密碼，僅供本次解密"
             />
           </div>
-          <div class="protect" id="protect">
+          <div class="protect" id="protect" hidden>
             <label><input id="encrypt" type="checkbox" /> 加密 LINE 封存（AES-256）</label>
             <small>包含 LINE 暫存與索引。整機備份另存，沿用 iPhone 的加密設定。</small>
           </div>
@@ -109,10 +109,10 @@
             </li>
             <li>
               <b>完成 LINE 官方備份</b>
-              <p>Mac 封存僅供瀏覽，無法匯回 LINE。標準備份只含文字，重要媒體請另存。</p>
+              <p>本機封存僅供瀏覽，無法匯回 LINE。標準備份只含文字，重要媒體請另存。</p>
             </li>
           </ol>
-          <div class="privacy">一般封存含明文訊息與檔案。建議勾選加密，並避開雲端同步資料夾。</div>
+          <div class="privacy" id="privacy">一般封存含明文訊息與檔案。建議勾選加密，並避開雲端同步資料夾。</div>
         </aside>
       </div>
     </main>

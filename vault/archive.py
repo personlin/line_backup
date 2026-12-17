@@ -1,18 +1,18 @@
 """Standalone, portable archive. The viewer reads the derived catalog only."""
 
-import fcntl
 import hashlib
 import json
+import os
 import re
 import shutil
 import sqlite3
 import uuid
-from contextlib import closing, nullcontext, suppress
+from contextlib import closing, contextmanager, nullcontext, suppress
 from datetime import datetime
 from pathlib import Path
 
 from . import cache, space
-from .ios import CHAT_DATABASES, Problem, extract, hash_file, integrity, object_path, pack_path, readonly, regular
+from .ios import CHAT_DATABASES, Problem, extract, hash_file, integrity, linked, object_path, pack_path, readonly, regular
 
 SCHEMA = """
 CREATE TABLE files(id INTEGER PRIMARY KEY,fid TEXT UNIQUE,domain TEXT,path TEXT,size INTEGER,sha TEXT,
@@ -353,7 +353,7 @@ def report(root):
     path = root / "report.json"
     if not regular(path) or root.name.endswith(".partial"):
         raise Problem("請選擇已完成的 LINE 封存資料夾，內含 report.json。")
-    info = json.loads(path.read_text())
+    info = json.loads(path.read_text(encoding="utf-8"))
     if info.get("version") not in (1, 2):
         raise Problem("不支援的封存版本。")
     return info
@@ -388,7 +388,7 @@ def verify(root, progress, info=None):
     progress("正在驗證索引與訊息筆數")
     if not regular(catalog) or hash_file(catalog) != info["catalog_sha256"]:
         raise Problem("封存索引已變動或損壞。請勿刪除原始資料。")
-    if (root / "objects").is_symlink():
+    if linked(root / "objects"):
         raise Problem("封存路徑無效。")
     with closing(readonly(catalog)) as db:
         integrity(db)
@@ -450,25 +450,47 @@ def stage(source, parent, password="", progress=print, *, backing=None):
             date = extract(source, root, db, password, progress, warnings, backing=backing)
             db.commit()
         data = dict(source_date=date, warnings=warnings, sha256=hash_file(staging))
-        (root / "scratch" / "extracted.json").write_text(json.dumps(data,ensure_ascii=False))
+        (root / "scratch" / "extracted.json").write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
         return root
     except BaseException:
         shutil.rmtree(root,ignore_errors=True)
         raise
 
 
+@contextmanager
+def index_lock(root):
+    busy = "另一個匯入工作正在建立索引，請稍候。"
+    if os.name == "nt":
+        # Windows cannot rename a directory with an open file inside it.
+        # Create an exclusive sibling that Windows deletes when the process exits.
+        try:
+            fd = os.open(root.with_suffix(".partial.lock"),
+                         os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_TEMPORARY, 0o600)
+        except FileExistsError as exc:
+            raise Problem(busy) from exc
+        try:
+            yield
+        finally:
+            os.close(fd)
+    else:
+        import fcntl
+
+        with (root / "scratch" / "files.sqlite").open("rb") as guard:
+            try:
+                fcntl.flock(guard, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError as exc:
+                raise Problem(busy) from exc
+            yield
+
+
 def finish(root, progress=print, *, image=None):
     scratch = root / "scratch"
     staging = scratch / "files.sqlite"
     if (not re.fullmatch(r"LINE-\d{8}-\d{6}-[0-9a-f]{6}\.partial", root.name)
-            or root.is_symlink() or scratch.is_symlink() or (root / "objects").is_symlink()
+            or linked(root) or linked(scratch) or linked(root / "objects")
             or not regular(staging) or not regular(scratch / "extracted.json")):
         raise Problem("找不到完整的匯入暫存，請保留原始備份。")
-    with staging.open("rb") as guard:
-        try:
-            fcntl.flock(guard, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError as exc:
-            raise Problem("另一個匯入工作正在建立索引，請稍候。") from exc
+    with index_lock(root):
         return _finish(root, scratch, staging, progress, image)
 
 
@@ -480,16 +502,16 @@ def _finish(root, scratch, staging, progress, image):
     generated = [catalog, output, root / "catalog.sqlite-journal",
                  *(scratch / ("read.sqlite" + ext) for ext in ("", "-wal", "-shm", "-journal"))]
     retry = regular(marker) and marker.read_bytes() == b"index-v1"
-    if not retry and any(p.exists() or p.is_symlink() for p in generated):
+    if not retry and any(p.exists() or linked(p) for p in generated):
         raise Problem("暫存有未結束的工作，請先確認之前的處理狀態。")
-    if any(p.is_symlink() or (p.exists() and not regular(p)) for p in generated + [marker]):
+    if any(linked(p) or (p.exists() and not regular(p)) for p in generated + [marker]):
         raise Problem("暫存路徑無效。")
     allowed = {"files.sqlite", "extracted.json", ".DS_Store", "indexing"}
     if any(p.name not in allowed and p not in generated and not p.name.startswith("._")
            for p in scratch.iterdir()):
         raise Problem("暫存有未知檔案，請先確認之前的處理狀態。")
     progress("正在讀取已複製的 LINE 檔案清單")
-    data = json.loads((scratch / "extracted.json").read_text())
+    data = json.loads((scratch / "extracted.json").read_text(encoding="utf-8"))
     if hash_file(staging) != data["sha256"]:
         raise Problem("暫存清單已變動，請重新匯入原始備份。")
     if retry:
@@ -528,7 +550,7 @@ def _finish(root, scratch, staging, progress, image):
         signature = cache.fingerprint(root, info, image)
         verify(root, progress, info)
         dest = root.with_suffix("")
-        output.write_text(json.dumps(info, ensure_ascii=False, indent=2))
+        output.write_text(json.dumps(info, ensure_ascii=False, indent=2), encoding="utf-8")
         root.rename(dest)
     except BaseException:
         for p in generated:

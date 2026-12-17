@@ -3,15 +3,29 @@ import os
 import plistlib
 import shutil
 import subprocess
-from pathlib import Path
+import sys
 
 GIB = 1024**3
 RESERVE = GIB // 2
 
 
+def windows_filesystem(path):
+    import ctypes
+
+    kernel = ctypes.windll.kernel32
+    volume = ctypes.create_unicode_buffer(32768)
+    name = ctypes.create_unicode_buffer(256)
+    if (kernel.GetVolumePathNameW(str(path.resolve()), volume, len(volume))
+            and kernel.GetVolumeInformationW(volume.value, None, 0, None, None, None, name, len(name))):
+        return name.value
+    return "未知"
+
+
 def describe(path):
     result = dict(free=shutil.disk_usage(path).free, filesystem="未知")
-    if Path("/usr/sbin/diskutil").exists():
+    if os.name == "nt":
+        result["filesystem"] = windows_filesystem(path)
+    elif sys.platform == "darwin":
         try:
             volume = path.resolve()
             while not volume.is_mount():
@@ -29,7 +43,7 @@ def check(path, needed=RESERVE, *, backing=None, check_format=False):
     from .ios import Problem
 
     if check_format and describe(path)["filesystem"].lower() in {"msdos", "fat", "fat32", "ms-dos fat32"}:
-        raise Problem("DISK-002　FAT32 無法保存大型檔案。請選擇 APFS 或 exFAT 磁碟。")
+        raise Problem("DISK-002　FAT32 無法保存大型檔案。請選擇 NTFS、APFS 或 exFAT 磁碟。")
     if not os.access(path, os.W_OK):
         raise Problem("DISK-003　沒有寫入權限，請選擇其他儲存位置。")
     free = shutil.disk_usage(path).free

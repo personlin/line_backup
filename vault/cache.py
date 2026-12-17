@@ -8,7 +8,13 @@ import tempfile
 import time
 from pathlib import Path
 
-CACHE = Path.home() / "Library" / "Caches" / "line-backup" / "verification-v1"
+from .ios import linked
+
+if os.name == "nt":
+    CACHE = Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local") / "LineBackup"
+else:
+    CACHE = Path.home() / "Library" / "Caches" / "line-backup"
+CACHE = CACHE / "verification-v1"
 
 
 def receipt(root):
@@ -39,12 +45,14 @@ def fingerprint(root, info, image=None):
     try:
         add(root / "catalog.sqlite")
         objects = root / "objects"
-        if not stat.S_ISDIR(objects.lstat().st_mode):
+        if linked(objects) or not stat.S_ISDIR(objects.lstat().st_mode):
             return None
         for path in sorted(objects.iterdir()):
             if path.name.startswith("."):  # Finder metadata and AppleDouble sidecars
                 continue
             if stat.S_ISDIR(path.lstat().st_mode):
+                if linked(path):
+                    return None
                 for child in sorted(path.iterdir()):
                     if not child.name.startswith("."):
                         add(child)
@@ -58,7 +66,7 @@ def fingerprint(root, info, image=None):
 def lookup(root, signature):
     if signature:
         try:
-            data = json.loads(receipt(root).read_text())
+            data = json.loads(receipt(root).read_text(encoding="utf-8"))
             stamp = data["verified_at"]
             if data["signature"] == signature and type(stamp) is int and 0 < stamp <= time.time():
                 return stamp
@@ -81,7 +89,7 @@ def remember(root, info, before, image=None):
         CACHE.mkdir(mode=0o700, parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory(dir=CACHE) as tmp:
             path = Path(tmp) / "receipt.json"
-            path.write_text(json.dumps({"signature": before, "verified_at": int(time.time())}))
+            path.write_text(json.dumps({"signature": before, "verified_at": int(time.time())}), encoding="utf-8")
             path.replace(receipt(image or root))
     except OSError:
         pass  # A read-only or full cache must not prevent browsing.

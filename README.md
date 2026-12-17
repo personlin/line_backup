@@ -1,8 +1,16 @@
 # 拾光 · LINE 本機封存
 
-在 Mac 透過 USB 建立 iPhone 整機本機備份，也能直接匯入已完成的 Finder 備份。工具會另存可獨立瀏覽的 LINE 封存，保留辨識到的 LINE 容器內所有一般檔案，並建立聊天與媒體索引。完成後不需要再連接 iPhone。
+在 Windows 或 macOS 透過 USB 建立 iPhone 整機本機備份，也能直接匯入「Apple 裝置」、iTunes 或 Finder 已完成的備份。工具會另存可獨立瀏覽的 LINE 封存，保留辨識到的 LINE 容器內所有一般檔案，並建立聊天與媒體索引。完成後不需要再連接 iPhone。
 
 **先不要刪除 LINE 或清快取。** iOS 備份可能不含快取、未下載的原檔或已過期媒體。這個工具只能保存備份中實際存在的內容，無法把封存匯回 LINE，也不能從 LINE 伺服器取回遺失資料。
+
+## 使用 Windows 測試版（x64）
+
+1. 核對 `LineBackup-Windows-x64.zip` 的來源及同版 SHA-256，解壓縮後雙擊 `LineBackup.exe`。執行檔已包含 Python 和備份套件，啟動時需等候解壓。此測試版未簽章，若受系統阻擋，請改用下方原始碼版，請勿停用安全機制。
+2. 保留命令提示字元視窗，在自動開啟的瀏覽器中操作。若瀏覽器沒有開啟，請複製視窗內的完整網址。用完按網頁右上角「結束」。
+3. **已有備份**可直接選「匯入本機備份」。若要**透過 USB 備份**，請先在 Windows 的「Apple 裝置」App 或 iTunes 確認電腦能辨識 iPhone，結束其他同步或備份作業，再回到拾光操作。USB 流程仍需實機驗證，建議先用 [Apple 官方流程建立本機備份](https://support.apple.com/zh-tw/108967)。
+
+Windows 可用本機備份密碼讀取加密的 iPhone 備份。**匯出的 LINE 資料夾和暫存檔含明文**，建議選擇已加密的 NTFS 磁碟，避開 OneDrive 等同步位置。一般封存可在 Windows 與 Mac 間完整複製，`.sparsebundle` 加密映像只能在 macOS 建立及開啟。
 
 ## 安裝 macOS 測試版
 
@@ -14,13 +22,13 @@
 
 ## 第一次使用
 
-1. 準備一個有足夠空間、受密碼保護且不會自動上傳雲端的儲存位置。建議使用加密 APFS 外接硬碟。USB 模式要能容納整機備份、LINE 檔案、索引及處理中的資料庫副本。可先以 iPhone 已使用容量，加上兩倍 LINE 用量，再多留餘裕來估算。避免使用有 4 GB 單檔上限的 FAT32。
-2. 開啟 App。從原始碼使用時，先完成下方安裝步驟，再雙擊 [open-line-backup.command](open-line-backup.command) 並保留終端機視窗。瀏覽器會開啟只限這台 Mac 的網址。使用命令列時如未自動開啟，請複製終端機顯示的完整網址到瀏覽器。這個網址含本次存取憑證，請勿分享。
-3. 選擇下方任一流程。匯入時請勿同時讓 Finder 更新同一份備份。備份期間讓 Mac 接上電源並避免睡眠。
+1. 準備一個有足夠空間、受密碼保護且不會自動上傳雲端的儲存位置。建議使用加密的 NTFS 或 APFS 外接硬碟。USB 模式要能容納整機備份、LINE 檔案、索引及處理中的資料庫副本。可先以 iPhone 已使用容量，加上兩倍 LINE 用量，再多留餘裕來估算。避免使用有 4 GB 單檔上限的 FAT32。
+2. 開啟 App。從原始碼使用時，先完成下方安裝步驟，再雙擊 Windows 的 [open-line-backup.cmd](open-line-backup.cmd) 或 Mac 的 [open-line-backup.command](open-line-backup.command)，並保留終端機視窗。瀏覽器會開啟只限這台電腦的網址。若未自動開啟，請複製終端機顯示的完整網址到瀏覽器。這個網址含本次存取憑證，請勿分享。
+3. 選擇下方任一流程。匯入時請勿同時更新同一份備份。備份期間讓電腦接上電源並避免睡眠。
 4. 等候「封存報告」，檢查備份日期與訊息起訖時間。工具會先在名稱結尾為 `.partial` 的新目錄作業，完成逐檔驗證後才改名。請勿把未完成的資料夾當作可用備份。
 5. 使用完畢按右上角「結束」，停止本機服務。只關閉網頁不會停止服務。
 
-### 選擇封存保護方式
+### 加密 LINE 封存（僅限 macOS）
 
 - 若要保護對話與媒體，勾選「加密 LINE 封存」，設定至少 10 個字元的獨立密碼並重複輸入。完成後請保存整個 `LINE-….sparsebundle`。密碼不會由工具保管，遺失後無法代為復原。
 - 本工具會建立 macOS AES-256 加密的 APFS 稀疏磁碟映像。LINE 暫存、解密後的清單與索引都寫入映像內。**USB 建立的整機備份在映像之外**，加密與否取決於 iPhone 的本機備份設定。一般資料夾封存會保存明文資料。
@@ -35,35 +43,40 @@ USB 模式可選填 iPhone 已使用空間，檢查整機備份的估計下限�
 
 ### USB 備份
 
-- 用支援傳輸的 USB 線接上一台 iPhone，解鎖並確認信任。選擇「USB 備份」和儲存位置。若曾啟用 Finder 加密備份，請輸入**本機備份密碼**。手機解鎖密碼只在 iPhone 上輸入。
+- 用支援傳輸的 USB 線接上一台 iPhone，解鎖並確認信任。選擇「USB 備份」和儲存位置。若曾啟用本機備份加密，請輸入**本機備份密碼**。手機解鎖密碼只在 iPhone 上輸入。
 - 按「建立備份與封存」。留意 iPhone 是否要求再次輸入裝置密碼。工具沿用裝置的備份加密設定，沒有清除、還原或關閉加密功能。
-- 儲存位置下會新增 `iPhone-日期-隨機碼/<裝置識別碼>/` 及 `LINE-日期-隨機碼/`。前者含整台手機的私密資料，請保留並妥善保護。若整機備份完成後密碼不正確，可在「匯入 Finder 備份」重試，無需再備份手機。
-- 偵測不到裝置時，先確認 Finder 能看見這台 iPhone，結束其他備份作業。也可改用已完成的 Finder 備份。
+- 儲存位置下會新增 `iPhone-日期-隨機碼/<裝置識別碼>/` 及 `LINE-日期-隨機碼/`。前者含整台手機的私密資料，請保留並妥善保護。若整機備份完成後密碼不正確，可在「匯入本機備份」重試，無需再備份手機。
+- 偵測不到裝置時，先確認「Apple 裝置」、iTunes 或 Finder 能看見這台 iPhone，結束其他備份作業。也可改用已完成的本機備份。
 
 ### 整機備份完成，LINE 匯入失敗時
 
-先保留原始備份。若 `Status.plist` 的 `SnapshotState` 是 `finished`，且有非空的 `Manifest.db` 和 `Manifest.plist`，可直接選「匯入 Finder 備份」，指定 `iPhone-日期-隨機碼` 下面的裝置子資料夾。先前由本工具建立的 USB 備份也適用。若已更新程式，請等目前工作結束再關閉舊服務並重開啟動檔。
+先保留原始備份。若 `Status.plist` 的 `SnapshotState` 是 `finished`，且有非空的 `Manifest.db` 和 `Manifest.plist`，可直接選「匯入本機備份」，指定 `iPhone-日期-隨機碼` 下面的裝置子資料夾。先前由本工具建立的 USB 備份也適用。若已更新程式，請等目前工作結束再關閉舊服務並重開啟動檔。
 
 目前「USB 備份」每次都會建立獨立的整機備份。重試匯入可省去 USB 傳輸。請勿手動修改備份狀態、混合不同備份的檔案，或同時更新正在匯入的備份。
 
 如果錯誤訊息中顯示「已保留複製完成的暫存」，選「開啟封存」，選取訊息裡的 `LINE-….partial`，按「接續建立索引並驗證」。工具會重新核對暫存清單，從建立索引開始，完成全部驗證才會改名。新版會保留已複製完成的檔案清單，並用作業鎖避免同時建立索引。若建立索引時磁碟已滿，先釋出空間再接續。僅適用於複製完成、清單有效的暫存。USB 傳輸或 LINE 檔案複製中途失敗時需重新執行對應階段。
 
-### 匯入 Finder 備份
+### 匯入本機備份
 
-在 Finder 選擇 iPhone → 一般 → 將 iPhone 上的所有資料備份到這部 Mac → 立即備份。請先確認系統碟空間足夠。若使用加密備份，請另行妥善保存密碼。
+**Windows** 在「Apple 裝置」的「一般」或 iTunes 的「摘要」選擇備份到電腦，按「立即備份」。可從「管理備份」找到備份，或在檔案總管網址列貼上下列路徑。詳見 [Apple 的備份位置說明](https://support.apple.com/zh-tw/108809)。
 
-選擇「匯入 Finder 備份」。可從 Finder 的「管理備份」找到資料夾，或在 Finder 按 ⇧⌘G 前往 `~/Library/Application Support/MobileSync/Backup/`。請選擇**內含 Manifest.db、Manifest.plist、Status.plist 的裝置子資料夾**，再選來源以外的儲存位置。若 macOS 限制 Terminal 讀取該位置，可先用 Finder 將完整裝置資料夾複製到可存取的位置後匯入。僅支援現代本機備份格式，不直接讀取 iCloud、舊版 Manifest.mbdb 或 .imazingapp。
+- 「Apple 裝置」或 Microsoft Store 版 iTunes 通常使用 `%USERPROFILE%\Apple\MobileSync\Backup`。
+- 傳統版 iTunes 通常使用 `%APPDATA%\Apple Computer\MobileSync\Backup`。
+
+**macOS** 在 Finder 選擇 iPhone → 一般 → 將 iPhone 上的所有資料備份到這部 Mac → 立即備份。可從「管理備份」找到資料夾，或按 ⇧⌘G 前往 `~/Library/Application Support/MobileSync/Backup/`。若 macOS 限制 Terminal 讀取該位置，可先將完整裝置資料夾複製到可存取的位置。
+
+備份完成後，在拾光選擇「匯入本機備份」。請選擇**內含 Manifest.db、Manifest.plist、Status.plist 的裝置子資料夾**，再選來源以外的儲存位置。若使用加密備份，請輸入建立該備份時的密碼。僅支援現代本機備份格式，不直接讀取 iCloud、舊版 Manifest.mbdb 或 .imazingapp。
 
 ### 離線瀏覽
 
-雙擊 [view-line-backup.command](view-line-backup.command)，每次都可以選擇任一磁碟上含有 `report.json` 的封存資料夾。也可以從主程式選擇「開啟封存」。瀏覽時不需手機或原始整機備份。
+從主程式選擇「開啟封存」，選擇任一磁碟上含有 `report.json` 的封存資料夾。原始碼版也可雙擊 Windows 的 [view-line-backup.cmd](view-line-backup.cmd) 或 Mac 的 [view-line-backup.command](view-line-backup.command)。瀏覽時不需手機或原始整機備份。
 
-匯入完成或第一次開啟舊封存時，工具會完整驗證 SHA-256，並在這台 Mac 的 `~/Library/Caches/line-backup/` 儲存驗證摘要和時間。快取不包含對話、媒體或明文路徑。再次開啟時會核對報告內容，以及索引和媒體的檔名、大小、時間與檔案識別資訊。相符時會顯示「已快速開啟封存」和上次完整驗證時間。移動封存、偵測到異動或快取失效時會自動重新驗證。
+匯入完成或第一次開啟舊封存時，工具會完整驗證 SHA-256，並在本機儲存驗證摘要和時間。快取不包含對話、媒體或明文路徑。再次開啟時會核對報告內容，以及索引和媒體的檔名、大小、時間與檔案識別資訊。相符時會顯示「已快速開啟封存」和上次完整驗證時間。移動封存、偵測到異動或快取失效時會自動重新驗證。
 
 快速開啟無法發現檔案資訊未變的內容損壞。**重裝 LINE 或刪除原始資料前，請在封存報告按「重新驗證所有檔案」**，並完成下方的核對清單。
 
 - 「對話」可搜尋聊天室、訊息與傳送者，按「全部對話」可跨聊天室查詢。每頁最多 60 則，按「更早」往前翻。
-- 「媒體庫」可依類型、路徑、聊天室查看，包含未配對檔案。點照片放大，支援的影音可直接播放，點檔名另存。若格式無法在瀏覽器播放，可試 Safari 或下載後用「預覽程式」／QuickTime Player 開啟。只開啟信任的附件。
+- 「媒體庫」可依類型、路徑、聊天室查看，包含未配對檔案。點照片放大，支援的影音可直接播放，點檔名另存。若格式無法在瀏覽器播放，可下載後用相容的播放器開啟。只開啟信任的附件。
 - 請一起保留 `objects/`、`catalog.sqlite` 和 `report.json`，不要重新命名內部檔案。即使原始整機備份加密，**未勾選加密的資料夾封存仍是明文**。磁碟需妥善加密及保管。程式只監聽 127.0.0.1，不載入遠端圖片或將資料傳到外部服務。
 - 滿 10,000 個檔案時，工具會以新版格式把媒體等資料按原始位元組依序寫進 `objects/media.bin`，另存各自的位置、長度及 SHA-256，減少外接硬碟上的小檔案讀寫。這是資料容器，不是單一影片，請透過媒體庫開啟或下載檔案。新版仍可開啟舊封存。
 
@@ -89,13 +102,35 @@ USB 模式可選填 iPhone 已使用空間，檢查整機備份的估計下限�
 
 使用原始碼時，請用 Python 3.13 或 3.14 建立自己的虛擬環境。請在專案根目錄執行下列命令。
 
+### Windows PowerShell
+
+請使用含 Tcl/Tk 的 64 位元 Python。若安裝的是 3.13，請將下方的 `-3.14` 換成 `-3.13`。
+
+```powershell
+py -3.14 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\open-line-backup.cmd
+```
+
+指令列也支援獨立執行檔。以下範例請換成實際路徑，原始碼版可將 `.\LineBackup.exe` 換成 `.\.venv\Scripts\python.exe app.py`。儲存位置須為已存在的資料夾。
+
+```powershell
+.\LineBackup.exe usb --dest "D:\Backup"
+.\LineBackup.exe import "$env:USERPROFILE\Apple\MobileSync\Backup\DEVICE" --dest "D:\Backup"
+.\LineBackup.exe resume "D:\Backup\LINE-....partial"
+.\LineBackup.exe verify "D:\Backup\LINE-..."
+.\LineBackup.exe view "D:\Backup\LINE-..."
+```
+
+### macOS
+
 ```sh
 uv venv --python 3.14 .venv
 uv pip install -r requirements.txt
 .venv/bin/python app.py
 ```
 
-也可用 `python3 -m venv .venv` 及 `.venv/bin/python -m pip install -r requirements.txt`。若系統已安裝 libimobiledevice，USB 模式優先使用 idevicebackup2，否則使用 pymobiledevice3。加密備份以 cryptography 解密。命令列會互動詢問備份密碼，不接受密碼參數。
+也可用 `python3 -m venv .venv` 及 `.venv/bin/python -m pip install -r requirements.txt`。macOS 若已安裝 libimobiledevice，USB 模式優先使用 idevicebackup2，否則和 Windows 一樣使用 pymobiledevice3。加密備份以 cryptography 解密。命令列會互動詢問備份密碼，不接受密碼參數。
 
 ```sh
 .venv/bin/python app.py usb --dest "/Volumes/Backup"
@@ -111,6 +146,20 @@ uv pip install -r requirements.txt
 
 ## 開發與發布
 
+### Windows x64
+
+完成 Windows 虛擬環境設定後，在 PowerShell 執行以下命令。
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install -r requirements-build.txt
+.\.venv\Scripts\python.exe -m unittest -v
+.\.venv\Scripts\python.exe scripts\build-windows.py
+```
+
+建置程式會在 `dist\` 產生 `LineBackup.exe`，檢查 USB、解密和介面資源，再透過獨立執行檔匯入合成的加密備份、查詢訊息與媒體、重新開啟並驗證。通過後輸出 `LineBackup-Windows-x64.zip` 和 `.zip.sha256`。可用 `Get-FileHash .\dist\LineBackup-Windows-x64.zip -Algorithm SHA256` 比對。
+
+### macOS
+
 在 macOS 上安裝 Xcode 命令列工具後，從專案根目錄執行以下指令。
 
 ```sh
@@ -122,7 +171,9 @@ scripts/build-macos.sh
 
 `TEST_HDIUTIL=1` 會在暫存目錄建立及掛載測試用加密映像，僅使用合成資料。建置流程會產生圖示、打包、核對臨時簽章，並以獨立 App 匯入合成的加密備份、查詢對話和媒體。輸出在 `dist/`，僅限當前 CPU 架構。不要將自己的備份、封存或 `.venv` 打包分享。
 
-[GitHub Actions](.github/workflows/macos.yml) 在主分支更新、Pull Request、手動執行或推送 `v*` 標籤時分別測試 Intel 與 Apple Silicon。兩種架構都成功後，標籤推送會建立附有兩份 DMG 和 SHA-256 的草稿。請在公開前確認版本、簽章、公證及實機相容性。
+### 自動建置
+
+[GitHub Actions](.github/workflows/macos.yml) 在主分支更新、Pull Request、手動執行或推送 `v*` 標籤時分別測試 Windows x64、Intel Mac 與 Apple Silicon Mac。全部成功後，標籤推送會建立附有 Windows ZIP、兩份 DMG 和 SHA-256 的草稿。請在公開前確認版本、簽章、公證及實機相容性。
 
 請參閱[隱私與問題回報](PRIVACY.md)。
 
@@ -130,7 +181,7 @@ scripts/build-macos.sh
 
 拾光（LineBackup）採用 [GNU General Public License 第 3 版或任何後續版本](LICENSE)（SPDX `GPL-3.0-or-later`）。你可以依授權條款使用、修改與散布本程式。本程式不提供任何擔保。
 
-發佈 App 或 DMG 時，請隨附授權全文、保留相關聲明，並依 GPL 條款提供該版本的完整對應原始碼及建置腳本。第三方元件各自適用其原有授權，包括採用 [GPL-3.0-or-later 的 pymobiledevice3](https://pypi.org/project/pymobiledevice3/11.77.0/)。
+發佈執行檔、ZIP 或 DMG 時，請隨附授權全文、保留相關聲明，並依 GPL 條款提供該版本的完整對應原始碼及建置腳本。第三方元件各自適用其原有授權，包括採用 [GPL-3.0-or-later 的 pymobiledevice3](https://pypi.org/project/pymobiledevice3/11.77.0/)。
 
 ## 參考專案
 
