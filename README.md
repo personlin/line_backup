@@ -1,5 +1,7 @@
 # 拾光 · LINE 本機封存
 
+[專案介紹與圖文教學](https://personlin.github.io/line_backup/) · [下載與安裝](https://personlin.github.io/line_backup/#install) · [常見問題](https://personlin.github.io/line_backup/#faq)
+
 在 Windows 或 macOS 透過 USB 建立 iPhone 整機本機備份，也能直接匯入「Apple 裝置」、iTunes 或 Finder 已完成的備份。工具會另存可獨立瀏覽的 LINE 封存，保留辨識到的 LINE 容器內所有一般檔案，並建立聊天與媒體索引。完成後不需要再連接 iPhone。
 
 **先不要刪除 LINE 或清快取。** iOS 備份可能不含快取、未下載的原檔或已過期媒體。這個工具只能保存備份中實際存在的內容，無法把封存匯回 LINE，也不能從 LINE 伺服器取回遺失資料。

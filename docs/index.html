@@ -1,0 +1,352 @@
+<!doctype html>
+<html lang="zh-Hant-TW">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>拾光 · LINE 本機封存｜iPhone 對話備份與離線瀏覽教學</title>
+  <meta name="description" content="用拾光在 Windows 或 macOS 將 iPhone 本機備份裡的 LINE 聊天、照片與影音另存到電腦。從安裝、匯入、USB 備份到驗證與離線搜尋的完整圖文教學。">
+  <meta name="theme-color" content="#fafbf5">
+  <meta property="og:title" content="拾光 · LINE 本機封存">
+  <meta property="og:description" content="把 LINE 對話留在自己的電腦。Windows 與 macOS 安裝方式、圖文教學與常見問題。">
+  <meta property="og:type" content="website">
+  <meta property="og:image" content="https://personlin.github.io/line_backup/assets/archive.webp">
+  <meta property="og:url" content="https://personlin.github.io/line_backup/">
+  <link rel="icon" href="assets/logo.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="site.css">
+  <script src="site.js" defer></script>
+</head>
+<body id="top">
+  <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <defs>
+      <g id="download"><path d="M12 3v12m-5-5 5 5 5-5M3 15v4a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-4"/></g>
+      <g id="book"><path d="M12 6q-4-3-10-1v14q6-2 10 1 4-3 10-1V5q-6-2-10 1v14"/></g>
+      <g id="external"><path d="M6 18 18 6M6 6h12v12"/></g>
+      <g id="up"><path d="M12 20V4m-7 7 7-7 7 7"/></g>
+      <g id="shield"><path d="M12 2 3.7 5v6q.3 7.4 8.3 11 8-3.6 8.3-11V5L12 2Z"/><path d="m8.5 11.8 2.3 2.3 4.8-5"/></g>
+      <g id="search"><circle cx="10.5" cy="10.5" r="7.5"/><path d="m16 16 5.5 5.5M7 9h7m-7 3.5h4"/></g>
+      <g id="file"><path d="M13 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9l-7-7Zm0 0v7h7M8 15l2.5 2.5L16 12"/></g>
+      <g id="win" stroke="none" fill="currentColor"><path d="M1.5 4.1 10.1 3v8.2H1.5zM11.6 2.8l10.9-1.5v9.9H11.6zM1.5 12.7h8.6V21l-8.6-1.2zM11.6 12.7h10.9v10l-10.9-1.5z"/></g>
+      <g id="mac" stroke="none" fill="currentColor"><path d="M17.4 1a5 5 0 0 1-4.9 5.4C12.3 3.9 14.6 1.3 17.4 1ZM20 8.3c-1.6 1-2.4 2.6-2.4 4.3 0 2.1 1.2 3.8 3.1 4.6-.7 2.4-2.8 5.7-4.8 5.7-1.4 0-2.3-.9-3.9-.9-1.6 0-2.6.9-3.8.9C5 22.9 2 16.8 2.6 12.4 3 9.2 5.4 6.9 8.3 6.9c1.5 0 2.8.9 3.9.9 1.2 0 2.6-1 4.3-1 1.4 0 2.6.5 3.5 1.5Z"/></g>
+      <g id="copy"><rect x="8" y="8" width="13" height="13" rx="2.5"/><path d="M4.6 16H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v.6"/></g>
+      <g id="zoom"><circle cx="10" cy="10" r="7.3"/><path d="M10 7v6m-3-3h6"/><path d="M15.2 15.2 21 21"/></g>
+      <g id="info"><circle cx="12" cy="12" r="9.5"/><path d="M12 11v5m0-9v.2"/></g>
+      <g id="menu"><path d="M3 6h18M3 12h18M3 18h18"/></g>
+      <g id="cross"><path d="m5 5 14 14M19 5 5 19"/></g>
+      <g id="github" fill="currentColor" stroke="none"><path d="M12 .6a11.7 11.7 0 0 0-3.7 22.8c.6.1.8-.3.8-.6v-2.1c-3.3.7-4-1.4-4-1.4-.5-1.3-1.3-1.7-1.3-1.7-1.1-.7.1-.7.1-.7 1.1.1 1.8 1.2 1.8 1.2 1 1.8 2.7 1.3 3.4 1 .1-.7.4-1.3.8-1.6-2.6-.3-5.4-1.3-5.4-5.8 0-1.3.5-2.3 1.2-3.1-.1-.3-.5-1.5.1-3.2 0 0 1-.3 3.3 1.2a11.1 11.1 0 0 1 5.9 0c2.2-1.5 3.2-1.2 3.2-1.2.7 1.7.3 2.9.1 3.2.8.8 1.3 1.8 1.3 3.1 0 4.5-2.8 5.5-5.4 5.8.4.4.8 1.1.8 2.2v3.1c0 .3.2.7.8.6A11.7 11.7 0 0 0 12 .6Z"/></g>
+    </defs>
+  </svg>
+  <a class="skip" href="#main">跳至主要內容</a>
+  <header>
+    <div class="wrap bar">
+      <a class="brand" href="#top"><img src="assets/logo.svg" width="40" height="40" alt="">拾光<span>LINE 本機封存</span></a>
+      <nav aria-label="主要導覽" id="nav">
+        <a href="#features">功能特色</a>
+        <a href="#install">下載安裝</a>
+        <a href="#guide">使用教學</a>
+        <a href="#faq">常見問題</a>
+      </nav>
+      <a class="repo" href="https://github.com/personlin/line_backup"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#github"/></svg> GitHub <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#external"/></svg></a>
+      <button class="menu" type="button" aria-expanded="false" aria-controls="nav" aria-label="切換導覽"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#menu"/></svg><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#cross"/></svg></button>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="hero">
+      <div class="wrap split">
+        <div class="intro">
+          <p class="eyebrow"><span></span> iPhone 專用 <b>·</b> 免費開源</p>
+          <h1>把 LINE 對話，<br>留在<em>自己的電腦<svg aria-hidden="true" viewBox="0 0 320 22" preserveAspectRatio="none"><path d="M2 14Q150 -7 316 9Q322 11 314 15Q140 7 6 22Q0 22 2 14" fill="#f9cc62"/></svg></em>。</h1>
+          <p class="lead">拾光能從 iPhone 備份另存 LINE 訊息、照片與影音。<br>拔掉手機，也能在 Windows 或 macOS 上離線瀏覽。</p>
+          <div class="actions">
+            <a class="btn primary" href="#install"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#download"/></svg>下載與安裝</a>
+            <a class="btn" href="#guide"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#book"/></svg>圖文教學</a>
+          </div>
+        </div>
+        <div class="art">
+          <img src="assets/archive.webp" width="1402" height="1122" fetchpriority="high" alt="淺綠色檔案盒收著海岸與橘貓照片，對話氣泡浮在上方">
+        </div>
+      </div>
+    </section>
+
+    <section id="features" aria-label="功能特色">
+      <div class="wrap features">
+        <article><div class="tile"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#shield"/></svg></div><div><h2>資料留在本機</h2><p>指定封存位置，直接在本機處理對話與媒體，無需上傳雲端。</p></div></article>
+        <article><div class="tile"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#search"/></svg></div><div><h2>離線搜尋對話</h2><p>用關鍵字找訊息與傳送者，也能依檔案類型瀏覽媒體。</p></div></article>
+        <article><div class="tile"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#file"/></svg></div><div><h2>逐檔驗證封存</h2><p>用 SHA-256 核對檔案，列出找不到原檔或只有縮圖的訊息。</p></div></article>
+      </div>
+    </section>
+
+    <section id="install" class="section wrap">
+      <div class="heading">
+        <p class="label">GET STARTED</p>
+        <h2>下載與安裝</h2>
+        <p>選擇你的電腦系統。拾光在電腦上執行，這個教學網站不會讀取你的備份。</p>
+      </div>
+      <div class="switcher install" data-switch>
+        <div class="choices" role="group" aria-label="選擇電腦系統">
+          <button aria-controls="windows" aria-pressed="true"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#win"/></svg>Windows</button>
+          <button aria-controls="macos" aria-pressed="false"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#mac"/></svg>macOS</button>
+        </div>
+        <article id="windows" class="panel">
+          <div>
+            <h3>Windows x64</h3>
+            <p>Windows 支援已加入主分支。v0.2.0 的下載區僅提供 Mac 安裝檔，Windows 請使用主分支原始碼。</p>
+            <a class="btn primary" href="https://github.com/personlin/line_backup/archive/refs/heads/main.zip"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#download"/></svg>下載原始碼 ZIP</a>
+            <a class="textlink" href="https://github.com/personlin/line_backup/releases">查看發行版本 <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#external"/></svg></a>
+          </div>
+          <div>
+            <ol>
+              <li>安裝含 Tcl/Tk 的 <a href="https://www.python.org/downloads/windows/">Python 3.14（64 位元）</a>，保留 Python 啟動器。</li>
+              <li>解壓縮 ZIP，在含有 <code>app.py</code> 的資料夾中開啟 PowerShell，依序執行下列指令。</li>
+            </ol>
+            <div class="code"><pre><code>py -3.14 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\open-line-backup.cmd</code></pre><button class="copy" aria-label="複製 Windows 安裝指令"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#copy"/></svg><span>複製</span></button></div>
+            <p>保留命令提示視窗。下次雙擊 <code>open-line-backup.cmd</code> 即可。若使用 Python 3.13，請把第一行的 <code>-3.14</code> 改為 <code>-3.13</code>。</p>
+          </div>
+        </article>
+        <article id="macos" class="panel">
+          <div>
+            <h3>macOS <small>v0.2.0 測試版</small></h3>
+            <p>從「關於這台 Mac」查看晶片或處理器，選擇對應的 DMG。已包含 Python 與備份套件。</p>
+            <div class="downloads">
+              <a class="btn primary" href="https://github.com/personlin/line_backup/releases/download/v0.2.0/LineBackup-arm64.dmg"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#download"/></svg>Apple 晶片</a>
+              <a class="btn" href="https://github.com/personlin/line_backup/releases/download/v0.2.0/LineBackup-x86_64.dmg"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#download"/></svg>Intel</a>
+            </div>
+          </div>
+          <div>
+            <ol>
+              <li>從<a href="https://github.com/personlin/line_backup/releases/tag/v0.2.0">發行頁</a>取得相同檔名的 <code>.sha256</code>。在終端機輸入 <code>shasum -a 256 </code>，加一個空格後拖入 DMG 並按 Enter，比對雜湊值。</li>
+              <li>核對相符後打開 DMG，將 <code>LineBackup.app</code> 拖入「應用程式」，退出安裝映像。</li>
+              <li>開啟拾光，等待預設瀏覽器顯示本機介面。</li>
+            </ol>
+            <p>此版採本機臨時簽章，未經 Apple 公證。若系統阻擋，請使用<a href="https://github.com/personlin/line_backup#安裝與命令列">原始碼版</a>，請勿停用安全機制。</p>
+          </div>
+        </article>
+      </div>
+      <aside class="note"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#info"/></svg><p><strong>開始前，先保留手機上的 LINE 和快取。</strong> iOS 備份可能缺少未下載、已過期或只在快取中的檔案。拾光只能保存備份裡實際存在的內容，無法從 LINE 伺服器找回缺件，也無法將封存匯回 LINE。</p></aside>
+    </section>
+
+    <section id="guide" class="section guide">
+      <div class="wrap">
+        <div class="heading">
+          <p class="label">HOW TO USE</p>
+          <h2>第一次封存，跟著做</h2>
+          <p>以下是 Windows 版介面與合成資料。點選圖片可放大，Mac 版的按鈕名稱略有不同。</p>
+        </div>
+
+        <article class="step" id="source" data-switch>
+          <div class="copyarea">
+            <p class="stepno">STEP 01</p>
+            <h3>選擇 iPhone 備份來源</h3>
+            <div class="choices" role="group" aria-label="選擇備份方式">
+              <button aria-controls="import" aria-pressed="true">匯入本機備份</button>
+              <button aria-controls="usb" aria-pressed="false">USB 備份</button>
+            </div>
+            <div id="import">
+              <h4>已有本機備份</h4>
+              <ol>
+                <li>先用「Apple 裝置」、iTunes 或 Finder 完成整機備份。確認備份日期，並等同步作業結束。</li>
+                <li>在拾光按「匯入本機備份」。Mac v0.2.0 請按「匯入 Finder 備份」。選取內含 <code>Manifest.db</code>、<code>Manifest.plist</code> 和 <code>Status.plist</code> 的裝置子資料夾。</li>
+                <li>選擇來源以外的儲存位置。若有加密，輸入當初設定的<strong>本機備份密碼</strong>，再按「匯入並驗證」。</li>
+              </ol>
+              <details>
+                <summary>在哪裡找備份資料夾？</summary>
+                <p>在 Windows 檔案總管的網址列貼上對應路徑。在 Mac 的 Finder 按 ⇧⌘G，再貼上路徑。</p>
+                <dl class="paths">
+                  <dt>Apple 裝置／Microsoft Store 版 iTunes</dt>
+                  <dd><code>%USERPROFILE%\Apple\MobileSync\Backup</code></dd>
+                  <dt>傳統版 iTunes</dt>
+                  <dd><code>%APPDATA%\Apple Computer\MobileSync\Backup</code></dd>
+                  <dt>Mac 的 Finder</dt>
+                  <dd><code>~/Library/Application Support/MobileSync/Backup/</code></dd>
+                </dl>
+                <p>進入 Backup 後，請再往下選一層裝置資料夾。也可從<a href="https://support.apple.com/zh-tw/108809">「管理備份」找出位置</a>。</p>
+              </details>
+            </div>
+            <div id="usb">
+              <h4>直接連接 iPhone</h4>
+              <ol>
+                <li>用支援資料傳輸的 USB 線連接一台 iPhone。解鎖、點「信任」，確認電腦能辨識手機，再結束其他同步與備份作業。</li>
+                <li>選「USB 備份」和儲存位置。可填入 iPhone 已使用的容量估算空間。若曾啟用本機備份加密，請輸入備份密碼。</li>
+                <li>按「建立備份與封存」，保持連線及供電。手機解鎖密碼只在 iPhone 上輸入。</li>
+              </ol>
+              <p class="tip">Windows USB 流程仍待實機驗證。建議先照 <a href="https://support.apple.com/zh-tw/108967">Apple 的 Windows 備份說明</a>取得完整備份再匯入。USB 模式會另外保留一份整機備份，請一起妥善保護。</p>
+            </div>
+          </div>
+          <div class="screens">
+            <div data-for="import"><figure>
+          <a class="shot" href="assets/import.webp" aria-label="放大選取裝置備份資料夾與另一個儲存位置">
+            <img src="assets/import.webp" width="936" height="860" alt="選取裝置備份資料夾與另一個儲存位置">
+            <span><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#zoom"/></svg></span>
+          </a>
+          <figcaption>選取裝置備份資料夾與另一個儲存位置</figcaption>
+        </figure></div>
+            <div data-for="usb"><figure>
+          <a class="shot" href="assets/usb.webp" aria-label="放大USB 模式可填入預估容量和本機備份密碼">
+            <img src="assets/usb.webp" width="936" height="860" alt="USB 模式可填入預估容量和本機備份密碼">
+            <span><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#zoom"/></svg></span>
+          </a>
+          <figcaption>USB 模式可填入預估容量和本機備份密碼</figcaption>
+        </figure></div>
+          </div>
+        </article>
+
+        <article class="step reverse" id="report">
+          <div class="copyarea">
+            <p class="stepno">STEP 02</p>
+            <h3>核對封存報告</h3>
+            <p>先對照備份日期和訊息起訖時間，再依序看三個地方。</p>
+            <ol>
+              <li><strong>檔案驗證</strong>會重新讀取封存並核對 SHA-256。通過只代表已取得的檔案與匯入時一致。</li>
+              <li><strong>文字可讀性</strong>會列出能讀到文字的訊息數。若出現「訊息解析不完整」，請保留手機和原始備份。</li>
+              <li><strong>附件核對</strong>會分開列出原檔、縮圖和缺件。按「檢視待核對訊息」，回手機另存重要檔案。</li>
+            </ol>
+            <p class="tip">範例中的 7 個檔案都通過驗證，仍有 1 則訊息只有縮圖、1 則找不到附件。請逐項確認，再考慮清理手機。</p>
+          </div>
+          <figure>
+          <a class="shot" href="assets/report.webp" aria-label="放大封存報告分開顯示檔案驗證與附件狀態">
+            <img src="assets/report.webp" width="1640" height="1437" alt="封存報告分開顯示檔案驗證與附件狀態">
+            <span><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#zoom"/></svg></span>
+          </a>
+          <figcaption>封存報告分開顯示檔案驗證與附件狀態</figcaption>
+        </figure>
+        </article>
+
+        <article class="step" id="browse" data-switch>
+          <div class="copyarea">
+            <p class="stepno">STEP 03</p>
+            <h3>離線找回對話與照片</h3>
+            <div class="choices" role="group" aria-label="選擇瀏覽功能">
+              <button aria-controls="chat" aria-pressed="true">對話</button>
+              <button aria-controls="media" aria-pressed="false">媒體庫</button>
+            </div>
+            <div id="chat">
+              <h4>搜尋對話</h4>
+              <p>封存完成就能拔下手機。按「對話」，在左側輸入聊天室名稱，再於右側搜尋訊息內容或傳送者。</p>
+              <p>例如，打開「林小安」搜尋「海邊」，就能找到討論週末行程的那則訊息。若忘了是誰傳的，先按「全部對話」再搜尋。</p>
+              <p class="tip">每頁最多 60 則，按「更早」往前翻。把「全部訊息」切成「待核對附件」，就能集中檢查缺件。</p>
+            </div>
+            <div id="media">
+              <h4>瀏覽媒體庫</h4>
+              <p>按「媒體庫」，從右上角選擇照片、影片、語音或其他檔案，也能輸入聊天室名稱或檔案路徑搜尋。</p>
+              <p>點照片放大。支援的影音能直接播放，按檔名可下載。若無法預覽，請使用相容的播放器開啟可信任的檔案。</p>
+              <p class="tip">記得查看「未配對檔案」。即使無法對應到某則訊息，照片或語音仍可能保存在這裡。</p>
+            </div>
+          </div>
+          <div class="screens">
+            <div data-for="chat"><figure>
+          <a class="shot" href="assets/chat.webp" aria-label="放大從聊天室清單選取對話，閱讀訊息與照片">
+            <img src="assets/chat.webp" width="1584" height="1270" alt="從聊天室清單選取對話，閱讀訊息與照片">
+            <span><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#zoom"/></svg></span>
+          </a>
+          <figcaption>從聊天室清單選取對話，閱讀訊息與照片</figcaption>
+        </figure></div>
+            <div data-for="media"><figure>
+          <a class="shot" href="assets/media.webp" aria-label="放大媒體庫可依檔案類型篩選，也會列出未配對項目">
+            <img src="assets/media.webp" width="1399" height="931" alt="媒體庫可依檔案類型篩選，也會列出未配對項目">
+            <span><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#zoom"/></svg></span>
+          </a>
+          <figcaption>媒體庫可依檔案類型篩選，也會列出未配對項目</figcaption>
+        </figure></div>
+          </div>
+        </article>
+
+        <article class="step reverse" id="reopen">
+          <div class="copyarea">
+            <p class="stepno">STEP 04</p>
+            <h3>保存整個資料夾，隨時重開</h3>
+            <p>將整個 <code>LINE-日期-隨機碼</code> 資料夾複製到另一個受保護的磁碟。請保留 <code>objects/</code>、<code>catalog.sqlite</code> 和 <code>report.json</code> 的名稱與相對位置。</p>
+            <p>下次啟動拾光，按「開啟封存」，選取含有 <code>report.json</code> 的資料夾。第一次開啟會完整驗證，之後會先核對檔案資訊。</p>
+            <p class="tip">閒置 15 分鐘會自動關閉封存。用完請按右上角「結束」停止本機服務。只關閉瀏覽器分頁，程式仍會運作。</p>
+          </div>
+          <figure>
+          <a class="shot" href="assets/open.webp" aria-label="放大開啟已完成的封存，無須再連接 iPhone">
+            <img src="assets/open.webp" width="936" height="566" alt="開啟已完成的封存，無須再連接 iPhone">
+            <span><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#zoom"/></svg></span>
+          </a>
+          <figcaption>開啟已完成的封存，無須再連接 iPhone</figcaption>
+        </figure>
+        </article>
+      </div>
+    </section>
+
+    <section class="checklist">
+      <div class="wrap checkgrid">
+        <div>
+          <p class="label">BEFORE YOU DELETE</p>
+          <h2>重裝 LINE 前，<br>還有四件事要確認</h2>
+          <p>驗證通過也可能有缺件。任何重要資料還沒找到，都請先保留原手機。</p>
+          <p>請另行完成 <a href="https://help.line.me/line/smartphone?contentId=20023724&amp;lang=zh-Hant">LINE 帳號移動準備</a>和<a href="https://help.line.me/line/smartphone?contentId=20023473&amp;lang=zh-Hant">官方聊天備份</a>。</p>
+        </div>
+        <div class="checks">
+          <div><strong>封存核對清單</strong><output aria-live="polite">已核對 0 / 4</output></div>
+          <label><input type="checkbox">在封存報告按「重新驗證所有檔案」，確認結果。</label>
+          <label><input type="checkbox">對照手機，抽查重要聊天室的第一則與最近訊息。</label>
+          <label><input type="checkbox">放大照片、播放影音，逐一確認缺件並另存重要附件。</label>
+          <label><input type="checkbox">從第二個磁碟打開封存，確認可瀏覽並保留整機備份。</label>
+        </div>
+      </div>
+    </section>
+
+    <section id="faq" class="section wrap faq">
+      <div>
+        <p class="label">FAQ</p>
+        <h2>常見問題</h2>
+        <p>遇到其他問題？</p>
+        <a class="textlink" href="https://github.com/personlin/line_backup/issues">查看 GitHub Issues <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#external"/></svg></a>
+      </div>
+      <div>
+          <details>
+            <summary>能從 Android、iCloud 或電腦版 LINE 讀取記錄嗎？</summary>
+            <p>目前支援 iPhone 的現代本機備份，需有完整的 <code>Manifest.db</code> 和相關清單。Android、iCloud、電腦版 LINE、舊版 <code>Manifest.mbdb</code> 與 <code>.imazingapp</code> 都無法直接匯入。</p>
+          </details>
+          <details>
+            <summary>需要準備多少硬碟空間？</summary>
+            <p>USB 模式可以先用「iPhone 已用空間 + 兩倍 LINE 用量」粗估，再多留餘裕。已有整機備份時，只需另外準備 LINE 檔案、索引和資料庫副本的空間。程式會在複製前估算用量並預留至少 512 MiB 緩衝。請避開 FAT32，建議使用受加密保護的 NTFS 或 APFS 磁碟。</p>
+          </details>
+          <details>
+            <summary>整機備份已加密，匯出的 LINE 封存也有加密嗎？</summary>
+            <p>一般封存和暫存仍含明文。Windows 版能用密碼讀取加密 iPhone 備份，輸出時請選加密磁碟，避開雲端同步資料夾。macOS 可另外勾選「加密 LINE 封存」，設定至少 10 個字元的獨立密碼，並完整保留 AES-256 加密的 <code>.sparsebundle</code>。USB 產生的整機備份另存於映像外，沿用手機設定。</p>
+            <p>macOS 重開時，選「開啟封存」→「加密封存」，選取未掛載的映像並輸入密碼。結束後確認映像已退出再拔除磁碟。Windows 無法掛載此映像，手動另存的附件也不受映像保護。</p>
+          </details>
+          <details>
+            <summary>密碼輸錯或途中斷線，必須重新備份嗎？</summary>
+            <p>如果整機備份已完成，可用「匯入本機備份」選取 <code>iPhone-日期-隨機碼</code> 下的裝置子資料夾，再輸入正確密碼。若 USB 傳輸尚未完成，請重新備份。</p>
+            <p>只有程式提示「已保留複製完成的暫存」時，才可在「開啟封存」選取 <code>LINE-….partial</code>，按「接續建立索引並驗證」。Mac 加密模式請選「接續加密暫存」。如果是磁碟已滿，請先釋放空間。</p>
+          </details>
+          <details>
+            <summary>為什麼看得到訊息，卻找不到照片？</summary>
+            <p>iOS 可能沒有備份快取、已過期或未下載的媒體。帳號、訊息 ID 和路徑資訊不足，也可能造成配對失敗。先查「媒體庫」的「未配對檔案」，再對照手機。縮圖無法代替原檔，重要內容請從手機另存。</p>
+          </details>
+          <details>
+            <summary>程式如何讀取和驗證資料？</summary>
+            <p>拾光讀取 iOS 備份清單，抽出 LINE 主程式、App Group 和相關外掛中的一般檔案，保留原始檔與路徑對照。需要合併 WAL 交易紀錄時，工具會使用 SQLite 副本，並比對訊息筆數及檢查資料庫結構。</p>
+            <p>達 10,000 個檔案時，部分媒體會依序存進 <code>objects/media.bin</code>。請用媒體庫查看或下載個別項目。若顯示「已快速開啟封存」，代表這次只核對了檔案資訊，需要確認內容時請重新完整驗證。</p>
+          </details>
+          <details>
+            <summary>瀏覽器裡的對話會傳到網路上嗎？</summary>
+            <p>拾光的瀏覽介面只監聽這台電腦的 <code>127.0.0.1</code>，不會自動上傳對話與附件。本機網址含有本次工作階段的存取憑證，請勿分享。回報問題前請遮住姓名、路徑與對話，切勿附上備份、網址或密碼。詳見<a href="https://github.com/personlin/line_backup/blob/main/PRIVACY.md">隱私與問題回報</a>。</p>
+          </details>
+      </div>
+    </section>
+  </main>
+  <footer>
+    <div class="wrap">
+      <div>
+        <a class="brand" href="#top"><img src="assets/logo.svg" width="34" height="34" alt="">拾光<span>LINE 本機封存</span></a>
+        <p>獨立開發的開源工具，與 LINE 及 Apple 無隸屬關係。</p>
+      </div>
+      <div class="footlinks">
+        <a href="https://github.com/personlin/line_backup">GitHub</a>
+        <a href="https://github.com/personlin/line_backup/blob/main/PRIVACY.md">隱私說明</a>
+        <a href="https://github.com/personlin/line_backup/blob/main/LICENSE">GPL-3.0-or-later</a>
+        <a href="#top" class="up" aria-label="回到頁首"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#up"/></svg></a>
+      </div>
+    </div>
+  </footer>
+  <dialog id="viewer" aria-label="放大教學圖片">
+    <button aria-label="關閉圖片"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#cross"/></svg></button>
+  </dialog>
+</body>
+</html>
